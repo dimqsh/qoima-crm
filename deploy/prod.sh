@@ -31,22 +31,37 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 # Runs the bash script from stdin on the server inside DEPLOY_PATH.
 # Remote positional args: $1 is DEPLOY_PATH, then the arguments given here.
-# The body is wrapped in { } </dev/null so bash reads all of it before running,
-# and commands like `docker compose exec` cannot swallow the rest of the script.
+# The script runs detached on the server and this side only follows its log,
+# so a closed terminal or a lost connection cannot stop a deploy halfway.
 # A server-side lock keeps two restarts or deploys from overlapping.
 on_server() {
+  local id
+  id="qoima-prod-$(date +%Y%m%d-%H%M%S)-$$"
   {
     cat <<'PROLOGUE'
-{
 set -euo pipefail
 cd "$1"
 test -f .env || { echo "Missing $1/.env on the server" >&2; exit 1; }
 exec 9>/tmp/qoima-prod.lock
 flock -n 9 || { echo "Another restart or deploy is already running on the server" >&2; exit 1; }
+find /tmp -maxdepth 1 \( -name 'qoima-deploy-*' -mmin +60 -o -name 'qoima-prod-*' -mtime +7 \) \
+  -exec rm -rf {} + 2>/dev/null || true
 PROLOGUE
     cat
-    printf '\n} </dev/null\n'
-  } | ssh "${SSH_OPTS[@]}" "$HOST" bash -s -- "$DEPLOY_PATH" "$@"
+  } | ssh "${SSH_OPTS[@]}" "$HOST" "cat > /tmp/$id.sh"
+
+  ssh "${SSH_OPTS[@]}" "$HOST" bash -s -- "$id" "$DEPLOY_PATH" "$@" <<'RUNNER' ||
+id="$1"
+shift
+: >"/tmp/$id.log"
+setsid -w nohup bash "/tmp/$id.sh" "$@" >>"/tmp/$id.log" 2>&1 </dev/null &
+pid=$!
+tail -n +1 -f --pid="$pid" "/tmp/$id.log"
+wait "$pid" && rc=0 || rc=$?
+rm -f "/tmp/$id.sh"
+exit "$rc"
+RUNNER
+    die "The server step failed or the connection dropped. If it dropped, the step keeps running on the server; its log is /tmp/$id.log there."
 }
 
 probe() { curl -s -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL$1" 2>/dev/null || true; }
