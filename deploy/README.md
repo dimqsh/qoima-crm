@@ -68,6 +68,24 @@ docker compose --env-file .env exec -T backend python manage.py ensure_superuser
 docker compose --env-file .env restart backend frontend nginx
 ```
 
+## Deploy Without GitHub Actions
+
+`deploy/prod.sh` runs the same steps from a developer machine over SSH. It needs
+the key `~/.ssh/qoima_prod`, whose public part is in `~/.ssh/authorized_keys` of
+`ubuntu@185.22.67.18`.
+
+```bash
+deploy/prod.sh restart            # restart backend, frontend and nginx
+deploy/prod.sh deploy             # ship the last commit on main and rebuild
+deploy/prod.sh deploy --dry-run   # list what deploy would change, change nothing
+deploy/prod.sh status             # containers and site health
+```
+
+`deploy` ships only committed code. It stops on a branch other than `main`, on
+uncommitted changes, and when local `main` is behind GitHub. Both commands end
+with a health check of the public site. In T3 Code the project scripts
+«Перезапустить прод» and «Выкатить на прод» run them.
+
 ## Manual Deploy On Server
 
 ```bash
