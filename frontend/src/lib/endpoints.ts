@@ -133,6 +133,10 @@ export const employees = {
     api.get<Employee>(`/employees/${id}/`).then((r) => r.data),
   create: (payload: Partial<Employee> & { user: number }) =>
     api.post<Employee>("/employees/", payload).then((r) => r.data),
+  setPassword: (id: number, password: string) =>
+    api
+      .post<{ detail: string }>(`/employees/${id}/set-password/`, { password })
+      .then((r) => r.data),
   update: (id: number, payload: Partial<Employee>) =>
     api.patch<Employee>(`/employees/${id}/`, payload).then((r) => r.data),
 };

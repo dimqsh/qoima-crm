@@ -19,11 +19,11 @@ from src.users.password_reset import (
 from src.users.serializers import (
     ClientCreateSerializer,
     ClientSerializer,
-    ClientSetPasswordSerializer,
     ClientUpdateSerializer,
     LoginViaEmailSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
+    SetPasswordSerializer,
     UserCreateSerializer,
     UserSerializer,
 )
@@ -192,7 +192,7 @@ class ClientViewSet(
         "create": ClientCreateSerializer,
         "update": ClientUpdateSerializer,
         "partial_update": ClientUpdateSerializer,
-        "set_password": ClientSetPasswordSerializer,
+        "set_password": SetPasswordSerializer,
     }
 
     def get_queryset(self):

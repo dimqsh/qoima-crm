@@ -144,5 +144,5 @@ class ClientUpdateSerializer(serializers.ModelSerializer):
         return value
 
 
-class ClientSetPasswordSerializer(serializers.Serializer):
+class SetPasswordSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=8)

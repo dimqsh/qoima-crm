@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
+import { SetPasswordDialog as SharedSetPasswordDialog } from "@/components/set-password-dialog";
 import { clients } from "@/lib/endpoints";
 import { asApiError } from "@/lib/api";
 import type { Client } from "@/lib/types";
@@ -303,70 +304,15 @@ export function SetPasswordDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [password, setPassword] = useState("");
-
-  const setPasswordMutation = useMutation({
-    mutationFn: () => clients.setPassword(client.id, password),
-    onSuccess: () => {
-      toast.success("Пароль обновлён. Передайте его клиенту.");
-      onOpenChange(false);
-      setPassword("");
-    },
-    onError: (err) => toast.error(asApiError(err).message),
-  });
-
-  const canSubmit = password.length >= 8;
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[440px] p-0 overflow-hidden">
-        <div className="px-6 pt-6 pb-4 border-b border-hairline">
-          <DialogHeader
-            eyebrow="Клиенты"
-            title="Сменить пароль"
-            description={`Новый пароль для ${client.email}. Старый перестанет действовать сразу.`}
-          />
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (canSubmit) setPasswordMutation.mutate();
-          }}
-          className="flex flex-col gap-4 px-6 py-5"
-        >
-          <Field label="Новый пароль" hint={PASSWORD_HINT}>
-            <Input
-              type="text"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Придумайте пароль"
-              autoComplete="new-password"
-              autoFocus
-              required
-              minLength={8}
-            />
-          </Field>
-        </form>
-        <div className="px-6 py-3 border-t border-hairline flex items-center justify-end gap-2 bg-surface/40">
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            onClick={() => onOpenChange(false)}
-          >
-            Отмена
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            disabled={!canSubmit || setPasswordMutation.isPending}
-            onClick={() => setPasswordMutation.mutate()}
-          >
-            {setPasswordMutation.isPending ? "Сохраняем…" : "Сменить пароль"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <SharedSetPasswordDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      eyebrow="Клиенты"
+      accountLabel={client.email}
+      hint={PASSWORD_HINT}
+      successMessage="Пароль обновлён. Передайте его клиенту."
+      save={(password) => clients.setPassword(client.id, password)}
+    />
   );
 }

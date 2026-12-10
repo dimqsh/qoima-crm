@@ -49,6 +49,16 @@ class IsEmployee(permissions.BasePermission):
         )
 
 
+class IsSuperAdmin(permissions.BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and (user.is_superuser or user.is_staff)
+        )
+
+
 class IsCollaborator(permissions.BasePermission):
     def has_permission(self, request, view):
         return (

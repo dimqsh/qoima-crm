@@ -55,3 +55,94 @@ class EmployeeSalaryVisibilityTests(TestCase):
             self.target_employee,
             context={"request": request},
         ).data
+
+
+class EmployeeSetPasswordTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.api = APIClient()
+        self.superuser = get_user_model().objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="root-password",
+        )
+        self.manager = get_user_model().objects.create_user(
+            username="manager",
+            email="manager@example.com",
+            password="manager-password",
+        )
+        Employee.objects.create(
+            user=self.manager,
+            role="Manager",
+            salary="100000.00",
+            employees_can_create=True,
+            employees_can_update=True,
+            employees_can_delete=True,
+        )
+        self.target_user = get_user_model().objects.create_user(
+            username="worker",
+            email="worker@example.com",
+            password="old-password",
+        )
+        self.target = Employee.objects.create(
+            user=self.target_user,
+            role="Worker",
+            salary="100000.00",
+        )
+
+    def url(self):
+        return f"/api/employees/{self.target.id}/set-password/"
+
+    def test_superuser_changes_employee_password(self):
+        self.api.force_authenticate(self.superuser)
+
+        response = self.api.post(
+            self.url(), {"password": "new-secret-123"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.target_user.refresh_from_db()
+        self.assertFalse(self.target_user.check_password("old-password"))
+        self.assertTrue(self.target_user.check_password("new-secret-123"))
+
+    def test_new_password_works_for_login(self):
+        self.api.force_authenticate(self.superuser)
+        self.api.post(self.url(), {"password": "new-secret-123"}, format="json")
+        self.api.force_authenticate(None)
+
+        response = self.api.post(
+            "/api/users/login-via-email/",
+            {"email": "worker@example.com", "password": "new-secret-123"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.data)
+
+    def test_employee_with_all_flags_cannot_change_password(self):
+        self.api.force_authenticate(self.manager)
+
+        response = self.api.post(
+            self.url(), {"password": "new-secret-123"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.target_user.refresh_from_db()
+        self.assertTrue(self.target_user.check_password("old-password"))
+
+    def test_anonymous_cannot_change_password(self):
+        response = self.api.post(
+            self.url(), {"password": "new-secret-123"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_short_password_is_rejected(self):
+        self.api.force_authenticate(self.superuser)
+
+        response = self.api.post(self.url(), {"password": "short"}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.target_user.refresh_from_db()
+        self.assertTrue(self.target_user.check_password("old-password"))

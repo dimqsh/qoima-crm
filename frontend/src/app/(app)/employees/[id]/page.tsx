@@ -11,7 +11,9 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input, Field } from "@/components/ui/input";
+import { SetPasswordDialog } from "@/components/set-password-dialog";
 import { employees, users } from "@/lib/endpoints";
+import { useIsSuperuser } from "@/lib/permissions";
 import { asApiError } from "@/lib/api";
 import { formatCurrency, plural } from "@/lib/utils";
 import {
@@ -25,7 +27,7 @@ import {
   type EmployeePermissionField,
   type Employee,
 } from "@/lib/types";
-import { ArrowLeft, Save, ShieldCheck } from "lucide-react";
+import { ArrowLeft, KeyRound, Save, ShieldCheck } from "lucide-react";
 
 const PERMISSION_GROUPS: {
   title: string;
@@ -107,6 +109,8 @@ export default function EmployeeDetailPage({
   const { id } = use(params);
   const employeeId = Number(id);
   const qc = useQueryClient();
+  const isSuperuser = useIsSuperuser();
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   const q = useQuery({
     queryKey: ["employee", employeeId],
@@ -184,17 +188,40 @@ export default function EmployeeDetailPage({
         eyebrow="Команда"
         title={`Сотрудник #${employeeId}`}
         actions={
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={update.isPending}
-            onClick={() => update.mutate(e)}
-          >
-            <Save className="h-3.5 w-3.5" />
-            {update.isPending ? "Сохраняем…" : "Сохранить"}
-          </Button>
+          <>
+            {isSuperuser && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setPasswordOpen(true)}
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                Сменить пароль
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={update.isPending}
+              onClick={() => update.mutate(e)}
+            >
+              <Save className="h-3.5 w-3.5" />
+              {update.isPending ? "Сохраняем…" : "Сохранить"}
+            </Button>
+          </>
         }
       />
+      {isSuperuser && passwordOpen && (
+        <SetPasswordDialog
+          open={passwordOpen}
+          onOpenChange={setPasswordOpen}
+          eyebrow="Команда"
+          accountLabel={userEmail(e.user) || userDisplayName(e.user)}
+          hint="Минимум 8 символов. Передайте пароль сотруднику."
+          successMessage="Пароль обновлён. Передайте его сотруднику."
+          save={(password) => employees.setPassword(employeeId, password)}
+        />
+      )}
       <main className="flex-1 px-4 sm:px-6 lg:px-10 py-6 sm:py-10 max-w-[1080px] mx-auto w-full stagger">
         <Link
           href="/employees"
