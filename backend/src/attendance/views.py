@@ -1,0 +1,317 @@
+from collections import defaultdict
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.http import FileResponse, Http404
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from rest_framework import mixins, permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
+
+from src.attendance.models import AttendanceRecord
+from src.attendance.serializers import (
+    AbsenceSerializer,
+    AttendanceRecordSerializer,
+    CheckInSerializer,
+    CheckOutSerializer,
+    ConfirmSerializer,
+    ManagerRecordUpdateSerializer,
+    OwnRecordUpdateSerializer,
+    display_name,
+)
+from src.attendance.services import (
+    arrival_status,
+    can_manage_attendance,
+    can_use_attendance,
+    image_content_type,
+    local_today,
+    open_record_for_check_out,
+    team_members,
+)
+
+MANAGER_ACTIONS = {"destroy", "confirm"}
+
+
+class AttendancePermission(permissions.BasePermission):
+    message = "Отметки доступны только сотрудникам."
+
+    def has_permission(self, request, view):
+        if not can_use_attendance(request.user):
+            return False
+        if view.action in MANAGER_ACTIONS:
+            return can_manage_attendance(request.user)
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        # The whole team sees everyone's records and captures; only the owner
+        # (or a manager) may change one.
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        return obj.user_id == request.user.id or can_manage_attendance(request.user)
+
+
+class AttendanceViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Daily attendance: check-in with a camera photo and a screenshot,
+    check-out with what was done, absences, and manager review.
+    Every employee sees the whole team's records (times, reports, captures);
+    managers additionally confirm, correct and delete.
+    """
+
+    serializer_class = AttendanceRecordSerializer
+    permission_classes = (AttendancePermission,)
+    http_method_names = ("get", "post", "patch", "delete", "head", "options")
+
+    # --- queryset -----------------------------------------------------------
+
+    def get_queryset(self):
+        return AttendanceRecord.objects.select_related("user", "confirmed_by")
+
+    def filter_queryset(self, queryset):
+        params = self.request.query_params
+        if params.get("user"):
+            queryset = queryset.filter(user_id=params["user"])
+        if params.get("status"):
+            queryset = queryset.filter(status=params["status"])
+        from_date = parse_date(params.get("from_date") or "")
+        to_date = parse_date(params.get("to_date") or "")
+        if from_date:
+            queryset = queryset.filter(date__gte=from_date)
+        if to_date:
+            queryset = queryset.filter(date__lte=to_date)
+        return queryset
+
+    # --- edits --------------------------------------------------------------
+
+    def get_serializer_class(self):
+        if self.action == "partial_update":
+            if can_manage_attendance(self.request.user):
+                return ManagerRecordUpdateSerializer
+            return OwnRecordUpdateSerializer
+        return super().get_serializer_class()
+
+    def update(self, request, *args, **kwargs):
+        kwargs["partial"] = True
+        super().update(request, *args, **kwargs)
+        record = self.get_object()
+        return Response(AttendanceRecordSerializer(record).data)
+
+    def perform_destroy(self, instance):
+        photo, screenshot = instance.check_in_photo, instance.check_in_screenshot
+        instance.delete()
+        for stored in (photo, screenshot):
+            if stored:
+                stored.delete(save=False)
+
+    # --- employee flow ------------------------------------------------------
+
+    @action(detail=False, methods=["get"])
+    def today(self, request):
+        today = local_today()
+        record = (
+            AttendanceRecord.objects.select_related("user", "confirmed_by")
+            .filter(user=request.user, date=today)
+            .first()
+        )
+        pending = open_record_for_check_out(request.user)
+        if pending is not None and pending.date == today:
+            pending = None
+
+        today_records = {
+            r.user_id: r
+            for r in AttendanceRecord.objects.select_related("user", "confirmed_by").filter(
+                date=today
+            )
+        }
+        team = []
+        for member in team_members():
+            member_record = today_records.get(member.id)
+            team.append(
+                {
+                    "user": member.id,
+                    "user_name": display_name(member),
+                    "position": getattr(getattr(member, "employee", None), "role", ""),
+                    "record": (
+                        AttendanceRecordSerializer(member_record).data
+                        if member_record
+                        else None
+                    ),
+                }
+            )
+        return Response(
+            {
+                "date": today.isoformat(),
+                "record": AttendanceRecordSerializer(record).data if record else None,
+                "pending_check_out": (
+                    AttendanceRecordSerializer(pending).data if pending else None
+                ),
+                "can_manage": can_manage_attendance(request.user),
+                "late_after": settings.ATTENDANCE_LATE_AFTER,
+                "time_zone": settings.ATTENDANCE_TIME_ZONE,
+                "team": team,
+            }
+        )
+
+    @action(detail=False, methods=["post"], url_path="check-in")
+    def check_in(self, request):
+        serializer = CheckInSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        today = local_today()
+        if AttendanceRecord.objects.filter(user=request.user, date=today).exists():
+            raise ValidationError({"detail": "Сегодня вы уже отметились."})
+
+        now = timezone.now()
+        record = AttendanceRecord(
+            user=request.user,
+            date=today,
+            status=arrival_status(now, data["remote"]),
+            check_in_at=now,
+            comment=data["comment"].strip(),
+            check_in_photo=data["photo"],
+            check_in_screenshot=data["screenshot"],
+        )
+        try:
+            with transaction.atomic():
+                record.save()
+        except IntegrityError:
+            for stored in (record.check_in_photo, record.check_in_screenshot):
+                if stored:
+                    stored.delete(save=False)
+            raise ValidationError({"detail": "Сегодня вы уже отметились."})
+
+        return Response(
+            AttendanceRecordSerializer(record).data, status=status.HTTP_201_CREATED
+        )
+
+    @action(detail=False, methods=["post"], url_path="check-out")
+    def check_out(self, request):
+        serializer = CheckOutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        record = open_record_for_check_out(request.user)
+        if record is None:
+            raise ValidationError({"detail": "Нет открытой отметки прихода."})
+
+        record.check_out_at = timezone.now()
+        record.work_summary = data["work_summary"]
+        fields = ["check_out_at", "work_summary", "updated_at"]
+        if "comment" in data:
+            record.comment = data["comment"].strip()
+            fields.append("comment")
+        record.save(update_fields=fields)
+        return Response(AttendanceRecordSerializer(record).data)
+
+    @action(detail=False, methods=["post"])
+    def absence(self, request):
+        serializer = AbsenceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        day = data.get("date") or local_today()
+
+        try:
+            with transaction.atomic():
+                record = AttendanceRecord.objects.create(
+                    user=request.user,
+                    date=day,
+                    status=data["status"],
+                    comment=data["comment"],
+                )
+        except IntegrityError:
+            raise ValidationError({"detail": "На этот день отметка уже есть."})
+
+        return Response(
+            AttendanceRecordSerializer(record).data, status=status.HTTP_201_CREATED
+        )
+
+    # --- manager review -----------------------------------------------------
+
+    @action(detail=True, methods=["post"])
+    def confirm(self, request, pk=None):
+        record = self.get_object()
+        serializer = ConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        if serializer.validated_data["confirmed"]:
+            record.confirmed_by = request.user
+            record.confirmed_at = timezone.now()
+        else:
+            record.confirmed_by = None
+            record.confirmed_at = None
+        record.save(update_fields=["confirmed_by", "confirmed_at", "updated_at"])
+        return Response(AttendanceRecordSerializer(record).data)
+
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        records = self.filter_queryset(self.get_queryset())
+        statuses = [choice for choice, _ in AttendanceRecord.Status.choices]
+
+        def empty_row():
+            row = {key: 0 for key in statuses}
+            row.update(total=0, confirmed=0, hours=0.0)
+            return row
+
+        totals = empty_row()
+        per_user = defaultdict(empty_row)
+        names = {}
+
+        for record in records:
+            hours = record.worked_hours or 0.0
+            for row in (totals, per_user[record.user_id]):
+                row[record.status] += 1
+                row["total"] += 1
+                row["hours"] += hours
+                if record.confirmed_at:
+                    row["confirmed"] += 1
+            names[record.user_id] = display_name(record.user)
+
+        totals["hours"] = round(totals["hours"], 1)
+        by_user = []
+        for user_id, row in per_user.items():
+            row["hours"] = round(row["hours"], 1)
+            by_user.append({"user": user_id, "user_name": names[user_id], **row})
+        by_user.sort(key=lambda row: row["user_name"].lower())
+
+        return Response({"totals": totals, "by_user": by_user})
+
+    # --- private files ------------------------------------------------------
+
+    @action(detail=True, methods=["get"])
+    def photo(self, request, pk=None):
+        return self._stream(self.get_object().check_in_photo)
+
+    @action(detail=True, methods=["get"])
+    def screenshot(self, request, pk=None):
+        return self._stream(self.get_object().check_in_screenshot)
+
+    def _stream(self, stored):
+        if not stored:
+            raise Http404
+        try:
+            handle = stored.open("rb")
+        except FileNotFoundError:
+            raise Http404
+        response = FileResponse(handle, content_type=image_content_type(stored.name))
+        response["Cache-Control"] = "private, max-age=300"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        if (
+            self.action == "partial_update"
+            and obj.user_id == request.user.id
+            and not can_manage_attendance(request.user)
+            and obj.confirmed_at is not None
+        ):
+            raise PermissionDenied("Подтверждённую отметку может менять только руководитель.")

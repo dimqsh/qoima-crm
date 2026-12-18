@@ -15,6 +15,7 @@ import {
   CalendarCheck,
   Handshake,
   Contact,
+  Clock,
 } from "lucide-react";
 import type { EmployeePermissionField } from "@/lib/types";
 
@@ -47,6 +48,12 @@ export const NAV: { label: string; items: NavItem[] }[] = [
         icon: Handshake,
         roles: ["employee"],
         requires: "sales_can_retrieve",
+      },
+      {
+        href: "/attendance",
+        label: "Отметки",
+        icon: Clock,
+        roles: ["employee"],
       },
     ],
   },

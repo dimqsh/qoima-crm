@@ -55,6 +55,7 @@ const PERMISSION_LABELS: Record<EmployeePermissionField, string> = {
   clients_can_create: "Клиенты · создание",
   clients_can_update: "Клиенты · изменение",
   clients_can_delete: "Клиенты · деактивация",
+  attendance_can_manage: "Отметки · управление",
 };
 
 export default function EmployeesPage() {
