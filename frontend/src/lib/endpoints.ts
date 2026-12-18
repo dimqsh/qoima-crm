@@ -724,7 +724,10 @@ export const attendance = {
     form.append("mapping", JSON.stringify(mapping));
     form.append("commit", commit ? "true" : "false");
     return api
-      .post<AttendanceImportResult>("/attendance/import-sheet/", form, { timeout: 120_000 })
+      .post<AttendanceImportResult>("/attendance/import-sheet/", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 120_000,
+      })
       .then((r) => r.data);
   },
   /** Private capture as a Blob (needs the auth header, so no plain <img src>). */
