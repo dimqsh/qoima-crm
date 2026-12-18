@@ -211,7 +211,7 @@ export default function AttendancePage() {
             </select>
           </FilterField>
           {filtersActive && (
-            <Button
+            <Button className="font-semibold [&_svg]:stroke-[2.25]"
               variant="outline"
               size="md"
               onClick={() => {
@@ -306,7 +306,7 @@ function TodayCard({
           <CheckOutDialog
             record={pending}
             trigger={
-              <Button variant="secondary" size="sm">
+              <Button className="font-semibold [&_svg]:stroke-[2.25]" variant="secondary" size="sm">
                 <LogOut className="h-3.5 w-3.5" />
                 Отметить уход
               </Button>
@@ -348,7 +348,7 @@ function TodayCard({
                 <CheckInDialog
                   lateAfter={data.late_after}
                   trigger={
-                    <Button variant="primary" size="lg">
+                    <Button className="font-semibold [&_svg]:stroke-[2.25]" variant="primary" size="lg">
                       <LogIn className="h-4 w-4" />
                       Отметить приход
                     </Button>
@@ -356,7 +356,7 @@ function TodayCard({
                 />
                 <AbsenceDialog
                   trigger={
-                    <Button variant="secondary" size="lg">
+                    <Button className="font-semibold [&_svg]:stroke-[2.25]" variant="secondary" size="lg">
                       <Thermometer className="h-4 w-4" />
                       Не выйду
                     </Button>
@@ -368,7 +368,7 @@ function TodayCard({
               <CheckOutDialog
                 record={record}
                 trigger={
-                  <Button variant="primary" size="lg">
+                  <Button className="font-semibold [&_svg]:stroke-[2.25]" variant="primary" size="lg">
                     <LogOut className="h-4 w-4" />
                     Отметить уход
                   </Button>
@@ -380,7 +380,7 @@ function TodayCard({
                 record={record}
                 asManager={false}
                 trigger={
-                  <Button variant="secondary" size="md">
+                  <Button className="font-semibold [&_svg]:stroke-[2.25]" variant="secondary" size="md">
                     <Pencil className="h-3.5 w-3.5" />
                     Изменить отчёт
                   </Button>

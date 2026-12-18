@@ -237,7 +237,7 @@ export function CheckInDialog({
               type="button"
               variant="ghost"
               size="sm"
-              className="mt-2"
+              className="mt-2 font-semibold [&_svg]:stroke-[2.25]"
               onClick={() => void startCamera()}
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -275,7 +275,7 @@ export function CheckInDialog({
               type="button"
               variant={screenshot ? "ghost" : "secondary"}
               size="sm"
-              className="mt-2"
+              className="mt-2 font-semibold [&_svg]:stroke-[2.25]"
               disabled={screenBusy}
               onClick={() => void takeScreenshot()}
             >
@@ -312,7 +312,7 @@ export function CheckInDialog({
             />
           </Field>
           <div className="flex items-center justify-end gap-2">
-            <Button
+            <Button className="font-semibold [&_svg]:stroke-[2.25]"
               type="button"
               variant="ghost"
               size="md"
@@ -320,7 +320,7 @@ export function CheckInDialog({
             >
               Отмена
             </Button>
-            <Button
+            <Button className="font-semibold [&_svg]:stroke-[2.25]"
               type="button"
               variant="primary"
               size="md"

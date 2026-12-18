@@ -49,10 +49,10 @@ function DialogActions({
 }) {
   return (
     <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
-      <Button type="button" variant="ghost" size="md" onClick={onCancel}>
+      <Button className="font-semibold [&_svg]:stroke-[2.25]" type="button" variant="ghost" size="md" onClick={onCancel}>
         Отмена
       </Button>
-      <Button type="submit" variant="primary" size="md" disabled={disabled || pending}>
+      <Button className="font-semibold [&_svg]:stroke-[2.25]" type="submit" variant="primary" size="md" disabled={disabled || pending}>
         {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : icon}
         {label}
       </Button>

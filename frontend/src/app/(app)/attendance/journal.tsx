@@ -3,9 +3,10 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CircleCheck, Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { CircleCheck, Clock3, Pencil, ShieldCheck, Trash2 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Table, THead, TR, TH, TD } from "@/components/ui/table";
 import { asApiError } from "@/lib/api";
 import { attendance } from "@/lib/endpoints";
 import {
@@ -20,7 +21,9 @@ import { cn, plural } from "@/lib/utils";
 import { CaptureThumb } from "./capture-thumb";
 import { RecordEditDialog, invalidateAttendance } from "./record-dialogs";
 
-/** Journal of the whole team, grouped by workday (newest first). */
+const COLUMNS = 8;
+
+/** Journal of the whole team as a table, with a divider row per workday. */
 export function Journal({
   records,
   canManage,
@@ -42,59 +45,96 @@ export function Journal({
     return [...byDate.entries()].map(([date, list]) => ({
       date,
       records: list.sort((a, b) =>
-        (a.check_in_at ?? "~").localeCompare(b.check_in_at ?? "~")
+        (a.check_in_at ?? "~").localeCompare(b.check_in_at ?? "~"),
       ),
     }));
   }, [records]);
 
-  if (!loading && records.length === 0) {
-    return (
-      <p className="px-5 py-12 text-center text-[13px] text-ink-4">
-        За выбранный период отметок нет.
-      </p>
-    );
-  }
-
   return (
-    <div>
-      {days.map((day) => (
-        <section key={day.date}>
-          <DayHeader date={day.date} records={day.records} />
-          <ul>
-            {day.records.map((r) => (
-              <RecordItem
-                key={r.id}
-                r={r}
-                canManage={canManage}
-                isOwn={r.user === currentUserId}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
+    <Table className="min-w-[900px]">
+      <THead>
+        <TR className="hover:bg-transparent">
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2">Сотрудник</TH>
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2">Статус</TH>
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2 text-right">Приход</TH>
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2 text-right">Уход</TH>
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2 text-right">Часы</TH>
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2">Фото · экран</TH>
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2 w-full">Что сделано</TH>
+          <TH className="px-3 sm:px-3 font-semibold text-ink-2 text-right">Проверка</TH>
+        </TR>
+      </THead>
+      <tbody>
+        {days.map((day) => (
+          <DayRows
+            key={day.date}
+            date={day.date}
+            records={day.records}
+            canManage={canManage}
+            currentUserId={currentUserId}
+          />
+        ))}
+        {!loading && records.length === 0 && (
+          <TR className="hover:bg-transparent">
+            <TD colSpan={COLUMNS} className="text-center text-ink-4 py-12">
+              За выбранный период отметок нет.
+            </TD>
+          </TR>
+        )}
+      </tbody>
+    </Table>
   );
 }
 
-function DayHeader({ date, records }: { date: string; records: AttendanceRecord[] }) {
+function DayRows({
+  date,
+  records,
+  canManage,
+  currentUserId,
+}: {
+  date: string;
+  records: AttendanceRecord[];
+  canManage: boolean;
+  currentUserId: number | null;
+}) {
   const came = records.filter((r) => r.check_in_at).length;
   const late = records.filter((r) => r.status === "late").length;
   const hours = records.reduce((sum, r) => sum + (r.worked_hours ?? 0), 0);
   return (
-    <div className="sticky top-0 z-[1] flex flex-wrap items-baseline justify-between gap-2 px-5 py-2.5 bg-surface border-y border-hairline">
-      <h3 className="text-[13px] font-medium text-ink first-letter:uppercase">
-        {formatWorkdayLong(date)}
-      </h3>
-      <span className="text-[12px] text-ink-3 tabular-nums">
-        {came} {plural(came, "пришёл", "пришли", "пришли")}
-        {late > 0 && ` · ${late} ${plural(late, "опоздание", "опоздания", "опозданий")}`}
-        {hours > 0 && ` · ${formatHours(Math.round(hours * 10) / 10)}`}
-      </span>
-    </div>
+    <>
+      <tr>
+        <td
+          colSpan={COLUMNS}
+          className="h-8 px-3 bg-surface border-b border-hairline"
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-[13px] font-medium text-ink first-letter:uppercase">
+              {formatWorkdayLong(date)}
+            </span>
+            <span className="text-[12px] text-ink-3 tabular-nums">
+              {came > 0
+                ? `${came} ${plural(came, "пришёл", "пришли", "пришли")}`
+                : "никто не работал"}
+              {late > 0 &&
+                ` · ${late} ${plural(late, "опоздание", "опоздания", "опозданий")}`}
+              {hours > 0 && ` · ${formatHours(Math.round(hours * 10) / 10)}`}
+            </span>
+          </div>
+        </td>
+      </tr>
+      {records.map((r) => (
+        <RecordRow
+          key={r.id}
+          r={r}
+          canManage={canManage}
+          isOwn={r.user === currentUserId}
+        />
+      ))}
+    </>
   );
 }
 
-function RecordItem({
+function RecordRow({
   r,
   canManage,
   isOwn,
@@ -106,76 +146,61 @@ function RecordItem({
   const meta = ATTENDANCE_STATUS_META[r.status];
   const caption = `${r.user_name} · ${formatWorkday(r.date)}`;
   const report = r.work_summary || r.comment;
+  const worked = Boolean(r.check_in_at);
 
   return (
-    <li
+    <TR
       className={cn(
-        "px-5 py-4 border-b border-hairline last:border-b-0",
-        isOwn && "bg-accent-soft/40"
+        "[&>td]:py-2 [&>td]:px-3 sm:[&>td]:px-3 [&>td]:align-top [&>td]:h-auto",
+        isOwn && "bg-accent-soft/30"
       )}
     >
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        {/* Who */}
-        <div className="flex items-center gap-3 min-w-0 w-full sm:w-[200px]">
-          <Avatar name={r.user_name} size={34} />
-          <div className="min-w-0">
-            <div className="text-[14px] font-medium text-ink truncate">
-              {r.user_name}
-              {isOwn && <span className="ml-1.5 text-[11px] font-normal text-ink-3">(вы)</span>}
-            </div>
-            <Badge tone={meta.tone} className="mt-1">
-              {meta.label}
-            </Badge>
-          </div>
-        </div>
-
-        {/* When */}
-        <div className="text-[13px] tabular-nums w-[118px]">
-          {r.check_in_at ? (
-            <>
-              <div className="text-ink whitespace-nowrap">
-                {formatAttendanceTime(r.check_in_at)}
-                <span className="text-ink-4"> → </span>
-                {r.is_open ? (
-                  <span className="text-tag-green-fg">на работе</span>
-                ) : (
-                  formatAttendanceTime(r.check_out_at)
-                )}
-              </div>
-              <div className="text-ink-3 mt-0.5">
-                {r.worked_hours !== null ? formatHours(r.worked_hours) : "смена идёт"}
-              </div>
-            </>
+      <TD className="whitespace-nowrap">
+        <span className="flex items-center gap-2 h-9">
+          <Avatar name={r.user_name} size={24} />
+          <span className="max-w-[140px] truncate font-medium">{r.user_name}</span>
+          {isOwn && <span className="text-[11px] text-ink-3">(вы)</span>}
+        </span>
+      </TD>
+      <TD className="whitespace-nowrap">
+        <span className="flex items-center h-9">
+          <Badge tone={meta.tone}>{meta.label}</Badge>
+        </span>
+      </TD>
+      <TD className="text-right tabular-nums whitespace-nowrap leading-9">
+        {formatAttendanceTime(r.check_in_at)}
+      </TD>
+      <TD className="text-right tabular-nums whitespace-nowrap leading-9">
+        {r.is_open ? (
+          <span className="text-tag-green-fg text-[12px]">на работе</span>
+        ) : (
+          formatAttendanceTime(r.check_out_at)
+        )}
+      </TD>
+      <TD className="text-right tabular-nums whitespace-nowrap leading-9 text-ink-2">
+        {r.worked_hours !== null ? formatHours(r.worked_hours) : "—"}
+      </TD>
+      <TD>
+        {worked ? (
+          <span className="flex gap-1">
+            <CaptureThumb recordId={r.id} kind="photo" available={r.has_photo} caption={caption} />
+            <CaptureThumb recordId={r.id} kind="screenshot" available={r.has_screenshot} caption={caption} />
+          </span>
+        ) : (
+          <span className="text-ink-4 leading-9">—</span>
+        )}
+      </TD>
+      <TD className="min-w-[200px]">
+        <div className="min-h-9 flex items-center">
+          {report ? (
+            <ExpandableText text={report} lines={2} />
           ) : (
-            <span className="text-ink-4">не работал</span>
+            <span className="text-[13px] text-ink-4">{r.is_open ? "после ухода" : "—"}</span>
           )}
         </div>
-
-        {/* Proof */}
-        {r.check_in_at && (
-          <div className="flex gap-1.5">
-            <CaptureThumb recordId={r.id} kind="photo" available={r.has_photo} caption={caption} size="md" />
-            <CaptureThumb recordId={r.id} kind="screenshot" available={r.has_screenshot} caption={caption} size="md" />
-          </div>
-        )}
-
-        {/* Review + actions */}
-        <div className="flex items-center gap-1 ml-auto">
-          <RecordActions r={r} canManage={canManage} isOwn={isOwn} />
-        </div>
-      </div>
-
-      {/* What was done */}
-      <div className="mt-3 sm:pl-[46px]">
-        {report ? (
-          <ExpandableText text={report} lines={3} />
-        ) : (
-          <span className="text-[13px] text-ink-4">
-            {r.is_open ? "Отчёт появится после ухода" : "Без отчёта"}
-          </span>
-        )}
-      </div>
-    </li>
+      </TD>
+      <RecordActions r={r} canManage={canManage} isOwn={isOwn} />
+    </TR>
   );
 }
 
@@ -208,79 +233,83 @@ function RecordActions({
 
   const canEdit = canManage || (isOwn && !r.confirmed);
   const iconButton =
-    "h-7 w-7 grid place-items-center rounded text-ink-3 hover:text-ink hover:bg-surface-2 transition-colors";
+    "h-8 w-8 grid place-items-center rounded-md border border-hairline-strong bg-canvas text-ink-2 shadow-sm hover:text-ink hover:bg-surface-2 hover:border-ink-4 transition-colors [&_svg]:stroke-[2.25]";
+  const confirmedTitle = `Подтвердил: ${r.confirmed_by_name}`;
 
   return (
-    <>
-      {canManage ? (
-        <button
-          type="button"
-          onClick={() => confirm.mutate()}
-          disabled={confirm.isPending}
-          title={
-            r.confirmed
-              ? `Подтвердил: ${r.confirmed_by_name}. Нажмите, чтобы снять.`
-              : "Подтвердить"
-          }
-          className={cn(
-            "inline-flex items-center gap-1 h-7 px-2 rounded-md text-[12px] whitespace-nowrap transition-colors",
-            r.confirmed
-              ? "bg-tag-green-bg text-tag-green-fg hover:opacity-80"
-              : "border border-hairline-strong text-ink-3 hover:text-ink hover:bg-surface-2"
-          )}
-        >
-          {r.confirmed ? <CircleCheck className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-          {r.confirmed ? "Подтверждено" : "Подтвердить"}
-        </button>
-      ) : r.confirmed ? (
-        <span
-          title={`Подтвердил: ${r.confirmed_by_name}`}
-          className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[12px] bg-tag-green-bg text-tag-green-fg whitespace-nowrap"
-        >
-          <CircleCheck className="h-3.5 w-3.5" />
-          Подтверждено
-        </span>
-      ) : (
-        <span className="inline-flex items-center h-7 px-2 text-[12px] text-ink-4 whitespace-nowrap">
-          не проверено
-        </span>
-      )}
-      {canEdit && (
-        <RecordEditDialog
-          record={r}
-          asManager={canManage}
-          trigger={
-            <button type="button" title={canManage ? "Исправить" : "Изменить отчёт"} className={iconButton}>
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-          }
-        />
-      )}
-      {canManage && (
-        <button
-          type="button"
-          title="Удалить"
-          disabled={remove.isPending}
-          onClick={() => {
-            if (
-              window.confirm(
-                `Удалить отметку «${r.user_name}» за ${formatWorkday(r.date)}? Фото и снимок экрана тоже удалятся.`
-              )
-            ) {
-              remove.mutate();
+    <TD className="px-2 sm:px-2">
+      <div className="flex items-center justify-end gap-1">
+        {canManage ? (
+          <button
+            type="button"
+            onClick={() => confirm.mutate()}
+            disabled={confirm.isPending}
+            title={r.confirmed ? `${confirmedTitle}. Нажмите, чтобы снять.` : "Подтвердить отметку"}
+            className={cn(
+              "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border text-[12px] font-semibold whitespace-nowrap shadow-sm transition-colors [&_svg]:stroke-[2.25]",
+              r.confirmed
+                ? "bg-tag-green-bg border-tag-green-fg/30 text-tag-green-fg hover:opacity-80"
+                : "bg-canvas border-hairline-strong text-ink hover:bg-surface-2 hover:border-ink-4"
+            )}
+          >
+            {r.confirmed ? <CircleCheck className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+            {r.confirmed ? "Подтверждено" : "Подтвердить"}
+          </button>
+        ) : (
+          <span
+            title={r.confirmed ? confirmedTitle : "Руководитель ещё не проверил"}
+            className={cn(
+              "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[12px] font-semibold whitespace-nowrap [&_svg]:stroke-[2.25]",
+              r.confirmed ? "bg-tag-green-bg text-tag-green-fg" : "bg-surface-2 text-ink-3"
+            )}
+          >
+            {r.confirmed ? <CircleCheck className="h-4 w-4" /> : <Clock3 className="h-4 w-4" />}
+            {r.confirmed ? "Подтверждено" : "Не проверено"}
+          </span>
+        )}
+        {canEdit && (
+          <RecordEditDialog
+            record={r}
+            asManager={canManage}
+            trigger={
+              <button type="button" title={canManage ? "Исправить" : "Изменить отчёт"} className={iconButton}>
+                <Pencil className="h-4 w-4" />
+              </button>
             }
-          }}
-          className={cn(iconButton, "hover:text-danger hover:bg-tag-red-bg/30")}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      )}
-    </>
+          />
+        )}
+        {canManage && (
+          <button
+            type="button"
+            title="Удалить"
+            disabled={remove.isPending}
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Удалить отметку «${r.user_name}» за ${formatWorkday(r.date)}? Фото и снимок экрана тоже удалятся.`
+                )
+              ) {
+                remove.mutate();
+              }
+            }}
+            className={cn(iconButton, "hover:text-danger hover:bg-tag-red-bg/30")}
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    </TD>
   );
 }
 
 /** Long reports stay readable: clamped, with a toggle to show everything. */
-export function ExpandableText({ text, lines = 3 }: { text: string; lines?: 2 | 3 }) {
+export function ExpandableText({
+  text,
+  lines = 3,
+}: {
+  text: string;
+  lines?: 2 | 3;
+}) {
   const [open, setOpen] = useState(false);
   const long = text.length > 140 || text.split("\n").length > lines;
   return (
@@ -288,7 +317,7 @@ export function ExpandableText({ text, lines = 3 }: { text: string; lines?: 2 | 
       <p
         className={cn(
           "whitespace-pre-line break-words",
-          !open && long && (lines === 2 ? "line-clamp-2" : "line-clamp-3")
+          !open && long && (lines === 2 ? "line-clamp-2" : "line-clamp-3"),
         )}
       >
         {text}
@@ -297,7 +326,7 @@ export function ExpandableText({ text, lines = 3 }: { text: string; lines?: 2 | 
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className="mt-0.5 text-[12px] text-accent hover:underline"
+          className="mt-0.5 text-[12px] font-semibold text-accent hover:underline"
         >
           {open ? "свернуть" : "ещё"}
         </button>
