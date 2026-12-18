@@ -79,6 +79,13 @@ class AttendanceRecord(models.Model):
         blank=True,
         max_length=255,
     )
+    # Captures moved to the Telegram channel: the server keeps only these ids
+    # and drops its own copy (see src.attendance.telegram_storage).
+    tg_photo_file_id = models.CharField(max_length=255, blank=True, default="")
+    tg_screenshot_file_id = models.CharField(max_length=255, blank=True, default="")
+    tg_message_ids = models.JSONField(blank=True, default=list)
+    tg_sync_attempted_at = models.DateTimeField(null=True, blank=True)
+    tg_sync_error = models.CharField(max_length=255, blank=True, default="")
     work_summary = models.TextField(blank=True, default="")
     comment = models.TextField(blank=True, default="")
     confirmed_by = models.ForeignKey(
@@ -105,8 +112,35 @@ class AttendanceRecord(models.Model):
         return f"{self.user} — {self.date:%d.%m.%Y} ({self.get_status_display()})"
 
     @property
+    def has_photo(self):
+        return bool(self.check_in_photo) or bool(self.tg_photo_file_id)
+
+    @property
+    def has_screenshot(self):
+        return bool(self.check_in_screenshot) or bool(self.tg_screenshot_file_id)
+
+    @property
     def worked_hours(self):
         if not self.check_in_at or not self.check_out_at:
             return None
         seconds = (self.check_out_at - self.check_in_at).total_seconds()
         return round(max(seconds, 0) / 3600, 2)
+
+
+class AttendanceTelegramChannel(models.Model):
+    """The private channel the CRM bot posts check-in photos to (one row).
+
+    Linked automatically when the bot is made an admin of a channel, or by the
+    first post in a channel while none is linked.
+    """
+
+    chat_id = models.BigIntegerField(unique=True)
+    title = models.CharField(max_length=255, blank=True, default="")
+    connected_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.title or str(self.chat_id)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.order_by("-connected_at").first()

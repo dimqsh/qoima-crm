@@ -44,6 +44,7 @@ import type {
 } from "@/lib/types";
 import { CaptureThumb } from "./capture-thumb";
 import { ImportSheetDialog } from "./import-dialog";
+import { PhotoStorageNote } from "./photo-storage-note";
 import { Journal } from "./journal";
 import { TeamToday } from "./team-today";
 import { CheckInDialog } from "./check-in-dialog";
@@ -142,6 +143,10 @@ export default function AttendancePage() {
             {canManage && " Вы можете подтверждать и исправлять отметки."}
           </p>
         </header>
+
+        {canManage && todayQ.data?.photo_storage && (
+          <PhotoStorageNote storage={todayQ.data.photo_storage} />
+        )}
 
         <TodayCard query={todayQ} />
         {todayQ.data && <TeamToday team={todayQ.data.team} />}

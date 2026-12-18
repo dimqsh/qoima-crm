@@ -553,3 +553,148 @@ class SheetImportTests(AttendanceTestBase):
             format="multipart",
         )
         self.assertEqual(response.status_code, 400)
+
+
+@override_settings(
+    TELEGRAM_BOT_TOKEN="123:test",
+    TELEGRAM_WEBHOOK_SECRET="",
+    ATTENDANCE_TELEGRAM_ASYNC=False,
+)
+class TelegramPhotoStorageTests(AttendanceTestBase):
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+
+        cache.clear()
+        self.calls = []
+        self.telegram_down = False
+        patcher = mock.patch("src.attendance.telegram_storage.call", side_effect=self.fake_call)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        downloader = mock.patch(
+            "src.attendance.telegram_storage.download", return_value=b"\xff\xd8\xfftelegram"
+        )
+        self.download = downloader.start()
+        self.addCleanup(downloader.stop)
+
+    def fake_call(self, method, fields=None, files=None, timeout=30):
+        from src.attendance.telegram_storage import TelegramStorageError
+
+        self.calls.append((method, fields, files))
+        if self.telegram_down and method in ("sendPhoto", "sendMediaGroup"):
+            raise TelegramStorageError("Telegram недоступен")
+        if method == "sendMediaGroup":
+            return [
+                {"message_id": 10 + i, "photo": [{"file_id": f"small{i}"}, {"file_id": f"big{i}"}]}
+                for i, _ in enumerate(fields["media"])
+            ]
+        if method == "sendPhoto":
+            return {"message_id": 30, "photo": [{"file_id": "single"}]}
+        if method == "getMe":
+            return {"username": "qoima_bot"}
+        return True
+
+    def check_in(self, *args, **kwargs):
+        # the push runs on commit; TestCase never commits, so run it explicitly
+        with self.captureOnCommitCallbacks(execute=True):
+            return super().check_in(*args, **kwargs)
+
+    def link_channel(self):
+        response = self.client.post(
+            "/api/telegram/webhook/",
+            {
+                "update_id": 1,
+                "my_chat_member": {
+                    "chat": {"id": -100123, "type": "channel", "title": "Qoima · Отметки"},
+                    "new_chat_member": {"status": "administrator"},
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_bot_made_admin_links_the_channel(self):
+        from src.attendance.models import AttendanceTelegramChannel
+
+        self.link_channel()
+
+        channel = AttendanceTelegramChannel.current()
+        self.assertEqual((channel.chat_id, channel.title), (-100123, "Qoima · Отметки"))
+        self.assertIn("sendMessage", [c[0] for c in self.calls])
+
+    def test_first_channel_post_links_when_none_is_linked(self):
+        from src.attendance.models import AttendanceTelegramChannel
+
+        self.client.post(
+            "/api/telegram/webhook/",
+            {"update_id": 2, "channel_post": {"chat": {"id": -100555, "type": "channel", "title": "Фото"}, "text": "привет"}},
+            format="json",
+        )
+        self.assertEqual(AttendanceTelegramChannel.current().chat_id, -100555)
+
+    def test_check_in_photos_move_to_telegram_and_still_open(self):
+        self.link_channel()
+
+        response = self.check_in(self.alice, utc(2026, 12, 18, 4, 50))
+
+        record = AttendanceRecord.objects.get(id=response.data["id"])
+        self.assertEqual((record.tg_photo_file_id, record.tg_screenshot_file_id), ("big0", "big1"))
+        self.assertFalse(record.check_in_photo)
+        self.assertFalse(record.check_in_screenshot)
+        self.assertEqual(list(Path(self.private_root).rglob("*.*")), [])
+        sent = [c for c in self.calls if c[0] == "sendMediaGroup"][0]
+        self.assertEqual(sent[1]["chat_id"], -100123)
+        self.assertIn("Алия Ахметова", sent[1]["media"][0]["caption"])
+
+        self.client.force_authenticate(self.bob)
+        listed = self.client.get(f"/api/attendance/{record.id}/")
+        photo = self.client.get(f"/api/attendance/{record.id}/photo/")
+        self.assertTrue(listed.data["has_photo"] and listed.data["has_screenshot"])
+        self.assertEqual(photo.status_code, 200)
+        self.assertEqual(photo.content, b"\xff\xd8\xfftelegram")
+        self.download.assert_called_with("big0")
+
+    def test_telegram_down_keeps_photos_on_server_and_retries_later(self):
+        from src.attendance import telegram_storage
+
+        self.link_channel()
+        self.telegram_down = True
+
+        response = self.check_in(self.alice, utc(2026, 12, 18, 4, 50))
+
+        record = AttendanceRecord.objects.get(id=response.data["id"])
+        self.assertTrue(record.check_in_photo)
+        self.assertIn("недоступен", record.tg_sync_error)
+        self.client.force_authenticate(self.alice)
+        self.assertEqual(self.client.get(f"/api/attendance/{record.id}/photo/").status_code, 200)
+
+        self.telegram_down = False
+        self.assertEqual(telegram_storage.push_pending(), 0)  # too soon to retry
+        AttendanceRecord.objects.filter(id=record.id).update(tg_sync_attempted_at=None)
+        self.assertEqual(telegram_storage.push_pending(), 1)
+        record.refresh_from_db()
+        self.assertEqual(record.tg_photo_file_id, "big0")
+        self.assertEqual(record.tg_sync_error, "")
+
+    def test_without_channel_photos_stay_on_server(self):
+        response = self.check_in(self.alice, utc(2026, 12, 18, 4, 50))
+
+        record = AttendanceRecord.objects.get(id=response.data["id"])
+        self.assertTrue(record.check_in_photo)
+        self.assertNotIn("sendMediaGroup", [c[0] for c in self.calls])
+        self.client.force_authenticate(self.alice)
+        with at(utc(2026, 12, 18, 5)):
+            today = self.client.get("/api/attendance/today/")
+        self.assertFalse(today.data["photo_storage"]["telegram_connected"])
+        self.assertEqual(today.data["photo_storage"]["telegram_bot"], "qoima_bot")
+        self.assertEqual(today.data["photo_storage"]["pending_on_server"], 1)
+
+    def test_deleting_a_record_removes_its_channel_messages(self):
+        self.link_channel()
+        response = self.check_in(self.alice, utc(2026, 12, 18, 4, 50))
+
+        self.client.force_authenticate(self.manager)
+        self.client.delete(f"/api/attendance/{response.data['id']}/")
+
+        deleted = [c[1] for c in self.calls if c[0] == "deleteMessage"]
+        self.assertEqual(deleted, [{"chat_id": -100123, "message_id": 10}, {"chat_id": -100123, "message_id": 11}])

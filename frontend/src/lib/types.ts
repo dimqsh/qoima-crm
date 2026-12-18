@@ -998,6 +998,16 @@ export interface AttendanceToday {
   time_zone: string;
   /** Every active employee with today's record (null = not checked in yet). */
   team: AttendanceTeamMember[];
+  photo_storage: AttendancePhotoStorage;
+}
+
+export interface AttendancePhotoStorage {
+  telegram_connected: boolean;
+  telegram_channel: string;
+  telegram_bot: string;
+  bot_configured: boolean;
+  /** Records whose photos are still on the server (not yet in Telegram). */
+  pending_on_server: number;
 }
 
 export interface AttendanceImportRow {
