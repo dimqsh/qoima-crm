@@ -18,6 +18,7 @@ urlpatterns = [
     path("api/sales/", include("src.sales.urls")),
     path("api/dashboard/", include("src.dashboard.urls")),
     path("api/telegram/", include("src.telegram_bot.urls")),
+    path("api/attendance/", include("src.attendance.urls")),
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
 ]

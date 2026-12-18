@@ -33,3 +33,4 @@ class Employee(models.Model):
     clients_can_create = models.BooleanField(default=False)
     clients_can_update = models.BooleanField(default=False)
     clients_can_delete = models.BooleanField(default=False)
+    attendance_can_manage = models.BooleanField(default=False)

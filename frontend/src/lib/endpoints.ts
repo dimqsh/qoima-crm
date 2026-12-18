@@ -1,5 +1,13 @@
 import { api } from "./api";
 import type {
+  AttendanceAbsenceStatus,
+  AttendanceFilters,
+  AttendanceRecord,
+  AttendanceRecordPatch,
+  AttendanceSummary,
+  AttendanceToday,
+} from "./types";
+import type {
   Client,
   ClientCreate,
   ClientUpdate,
@@ -652,4 +660,65 @@ export const wallets = {
     remove: (id: number) =>
       api.delete<void>(`/wallets/transfers/${id}/`).then((r) => r.data),
   },
+};
+
+/* ---------------- Attendance (отметки) ---------------- */
+
+export const attendance = {
+  page: (filters: AttendanceFilters | undefined, page: number) =>
+    api
+      .get<AttendanceRecord[] | Paginated<AttendanceRecord>>("/attendance/", {
+        params: { ...filters, page },
+      })
+      .then((r) => asPage(r.data)),
+  today: () =>
+    api.get<AttendanceToday>("/attendance/today/").then((r) => r.data),
+  summary: (filters?: AttendanceFilters) =>
+    api
+      .get<AttendanceSummary>("/attendance/summary/", { params: filters })
+      .then((r) => r.data),
+  checkIn: (payload: {
+    photo: Blob;
+    screenshot: Blob;
+    remote: boolean;
+    comment?: string;
+  }) => {
+    const form = new FormData();
+    form.append("photo", payload.photo, "photo.jpg");
+    form.append("screenshot", payload.screenshot, "screenshot.jpg");
+    form.append("remote", payload.remote ? "true" : "false");
+    if (payload.comment) form.append("comment", payload.comment);
+    return api
+      .post<AttendanceRecord>("/attendance/check-in/", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      })
+      .then((r) => r.data);
+  },
+  checkOut: (payload: { work_summary: string; comment?: string }) =>
+    api
+      .post<AttendanceRecord>("/attendance/check-out/", payload)
+      .then((r) => r.data),
+  reportAbsence: (payload: {
+    status: AttendanceAbsenceStatus;
+    comment: string;
+    date?: string;
+  }) =>
+    api
+      .post<AttendanceRecord>("/attendance/absence/", payload)
+      .then((r) => r.data),
+  update: (id: number, payload: AttendanceRecordPatch) =>
+    api
+      .patch<AttendanceRecord>(`/attendance/${id}/`, payload)
+      .then((r) => r.data),
+  confirm: (id: number, confirmed: boolean) =>
+    api
+      .post<AttendanceRecord>(`/attendance/${id}/confirm/`, { confirmed })
+      .then((r) => r.data),
+  remove: (id: number) =>
+    api.delete<void>(`/attendance/${id}/`).then(() => undefined),
+  /** Private capture as a Blob (needs the auth header, so no plain <img src>). */
+  capture: (id: number, kind: "photo" | "screenshot") =>
+    api
+      .get<Blob>(`/attendance/${id}/${kind}/`, { responseType: "blob" })
+      .then((r) => r.data),
 };

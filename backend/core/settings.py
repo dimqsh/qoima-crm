@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "src.wallets.apps.WalletsConfig",
     "src.sales.apps.SalesConfig",
     "src.telegram_bot.apps.TelegramBotConfig",
+    "src.attendance.apps.AttendanceConfig",
     "drf_spectacular",
     "rest_framework_simplejwt",
     "corsheaders"
@@ -141,6 +142,16 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+# Files that must never be served publicly (attendance selfies and screenshots).
+# They live outside MEDIA_ROOT and are streamed only through authenticated API views.
+PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", BASE_DIR / "private_media"))
+
+# Attendance: workdays and lateness are computed in the company's local time.
+ATTENDANCE_TIME_ZONE = os.getenv("ATTENDANCE_TIME_ZONE", "Asia/Almaty")
+# Check-ins after this local time (HH:MM) are marked as late.
+ATTENDANCE_LATE_AFTER = os.getenv("ATTENDANCE_LATE_AFTER", "10:30")
+# Max size of one attendance image upload, in bytes.
+ATTENDANCE_MAX_IMAGE_BYTES = int(os.getenv("ATTENDANCE_MAX_IMAGE_BYTES", 8 * 1024 * 1024))
 
 AUTH_USER_MODEL = "users.User"
 

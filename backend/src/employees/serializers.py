@@ -31,6 +31,7 @@ EMPLOYEE_PERMISSION_FIELDS = (
     "clients_can_create",
     "clients_can_update",
     "clients_can_delete",
+    "attendance_can_manage",
 )
 
 

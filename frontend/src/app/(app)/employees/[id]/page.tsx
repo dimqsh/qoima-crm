@@ -76,6 +76,12 @@ const PERMISSION_GROUPS: {
     ],
   },
   {
+    title: "Отметки",
+    fields: [
+      { f: "attendance_can_manage", label: "Видеть отметки всех, подтверждать и исправлять" },
+    ],
+  },
+  {
     title: "Бухгалтерия",
     fields: [
       { f: "accounting_can_retrieve", label: "Видеть доходы и расходы" },

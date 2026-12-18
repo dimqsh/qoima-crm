@@ -74,6 +74,7 @@ export const EMPLOYEE_PERMISSION_FIELDS = [
   "clients_can_create",
   "clients_can_update",
   "clients_can_delete",
+  "attendance_can_manage",
 ] as const;
 
 export type EmployeePermissionField = (typeof EMPLOYEE_PERMISSION_FIELDS)[number];
@@ -949,4 +950,76 @@ export interface JWTPair {
 export interface ApiError {
   detail?: string;
   [key: string]: unknown;
+}
+
+/* -------------------- Attendance (отметки) -------------------- */
+
+export type AttendanceStatus =
+  | "present"
+  | "late"
+  | "remote"
+  | "absent"
+  | "sick"
+  | "vacation";
+
+export type AttendanceAbsenceStatus = "absent" | "sick" | "vacation";
+
+export interface AttendanceRecord {
+  id: number;
+  user: number;
+  user_name: string;
+  /** Workday in company local time, YYYY-MM-DD. */
+  date: string;
+  status: AttendanceStatus;
+  status_label: string;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  worked_hours: number | null;
+  has_photo: boolean;
+  has_screenshot: boolean;
+  is_open: boolean;
+  work_summary: string;
+  comment: string;
+  confirmed: boolean;
+  confirmed_by_name: string;
+  confirmed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceToday {
+  date: string;
+  record: AttendanceRecord | null;
+  /** Yesterday's shift that was never checked out. */
+  pending_check_out: AttendanceRecord | null;
+  can_manage: boolean;
+  /** Local HH:MM after which an office check-in counts as late. */
+  late_after: string;
+  time_zone: string;
+}
+
+export interface AttendanceFilters {
+  user?: number;
+  status?: AttendanceStatus;
+  from_date?: string;
+  to_date?: string;
+}
+
+export type AttendanceCounts = Record<AttendanceStatus, number> & {
+  total: number;
+  confirmed: number;
+  hours: number;
+};
+
+export interface AttendanceSummary {
+  totals: AttendanceCounts;
+  by_user: (AttendanceCounts & { user: number; user_name: string })[];
+}
+
+export interface AttendanceRecordPatch {
+  status?: AttendanceStatus;
+  check_in_at?: string | null;
+  check_out_at?: string | null;
+  work_summary?: string;
+  comment?: string;
 }

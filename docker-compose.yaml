@@ -50,6 +50,8 @@ services:
     volumes:
       - static_data:/app/staticfiles
       - media_data:/app/media
+      # Attendance selfies/screenshots: private, never mounted into nginx.
+      - private_media:/app/private_media
     depends_on:
       database:
         condition: service_healthy
@@ -96,6 +98,7 @@ services:
 
 volumes:
   pg_data:
+  private_media:
   static_data:
   media_data:
   certbot_www:
