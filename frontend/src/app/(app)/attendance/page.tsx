@@ -146,26 +146,7 @@ export default function AttendancePage() {
         <TodayCard query={todayQ} />
         {todayQ.data && <TeamToday team={todayQ.data.team} />}
 
-        <h2 className="mt-10 mb-1 font-display text-[20px] tracking-tight text-ink">
-          За период
-        </h2>
-        <p className="text-[13px] text-ink-3">
-          Итоги, сводка по сотрудникам и журнал. По умолчанию — текущий месяц.
-        </p>
-
-        <section className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 my-6 stagger">
-          <SummaryStats summary={summaryQ.data} />
-        </section>
-
-        {summaryQ.data && summaryQ.data.by_user.length > 0 && (
-          <ByUserPanel
-            summary={summaryQ.data}
-            active={userFilter}
-            onSelect={(id) => setUserFilter(id === userFilter ? null : id)}
-          />
-        )}
-
-        <section className="flex flex-col md:flex-row md:flex-wrap md:items-end gap-3 mb-4 anim-fade">
+        <section className="flex flex-col md:flex-row md:flex-wrap md:items-end gap-3 mt-8 mb-4 anim-fade">
           <FilterField label="С даты">
             <Input
               type="date"
@@ -273,6 +254,25 @@ export default function AttendancePage() {
             loading={paged.isLoadingMore}
           />
         </Panel>
+        <h2 className="mt-10 mb-1 font-display text-[20px] tracking-tight text-ink">
+          Итоги за период
+        </h2>
+        <p className="text-[13px] text-ink-3">
+          По тем же фильтрам, что и журнал. По умолчанию — текущий месяц.
+        </p>
+
+        <section className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 my-6 stagger">
+          <SummaryStats summary={summaryQ.data} />
+        </section>
+
+        {summaryQ.data && summaryQ.data.by_user.length > 0 && (
+          <ByUserPanel
+            summary={summaryQ.data}
+            active={userFilter}
+            onSelect={(id) => setUserFilter(id === userFilter ? null : id)}
+          />
+        )}
+
       </main>
     </>
   );

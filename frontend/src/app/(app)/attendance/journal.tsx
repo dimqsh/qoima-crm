@@ -15,6 +15,7 @@ import {
   formatHours,
   formatWorkday,
   formatWorkdayLong,
+  companyToday,
 } from "@/lib/attendance-meta";
 import type { AttendanceRecord } from "@/lib/types";
 import { cn, plural } from "@/lib/utils";
@@ -100,16 +101,20 @@ function DayRows({
   const came = records.filter((r) => r.check_in_at).length;
   const late = records.filter((r) => r.status === "late").length;
   const hours = records.reduce((sum, r) => sum + (r.worked_hours ?? 0), 0);
+  const isToday = date === companyToday();
   return (
     <>
       <tr>
         <td
           colSpan={COLUMNS}
-          className="h-8 px-3 bg-surface border-b border-hairline"
+          className={cn(
+            "h-8 px-3 border-b border-hairline",
+            isToday ? "bg-accent-soft" : "bg-surface"
+          )}
         >
           <div className="flex items-baseline justify-between gap-3">
-            <span className="text-[13px] font-medium text-ink first-letter:uppercase">
-              {formatWorkdayLong(date)}
+            <span className="text-[13px] font-semibold text-ink first-letter:uppercase">
+              {isToday ? `Сегодня, ${formatWorkdayLong(date)}` : formatWorkdayLong(date)}
             </span>
             <span className="text-[12px] text-ink-3 tabular-nums">
               {came > 0
