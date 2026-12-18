@@ -1,22 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  CircleCheck,
   Clock,
   LogIn,
   LogOut,
   Pencil,
-  ShieldCheck,
   Thermometer,
-  Trash2,
   X,
 } from "lucide-react";
 import { Topbar } from "@/components/app-shell/topbar";
 import { Panel, PanelHeader, PanelTitle, PanelBody } from "@/components/ui/card";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +22,7 @@ import { LoadMore } from "@/components/load-more";
 import { PermissionDenied } from "@/components/permission-gate";
 import { asApiError } from "@/lib/api";
 import { attendance, employees } from "@/lib/endpoints";
-import { useRole } from "@/lib/permissions";
+import { useCurrentUser, useRole } from "@/lib/permissions";
 import { usePagedList } from "@/lib/use-paged-list";
 import { userDisplayName, userIdOf } from "@/lib/user-helpers";
 import { cn, plural } from "@/lib/utils";
@@ -46,12 +43,13 @@ import type {
   AttendanceToday,
 } from "@/lib/types";
 import { CaptureThumb } from "./capture-thumb";
+import { Journal } from "./journal";
+import { TeamToday } from "./team-today";
 import { CheckInDialog } from "./check-in-dialog";
 import {
   AbsenceDialog,
   CheckOutDialog,
   RecordEditDialog,
-  invalidateAttendance,
 } from "./record-dialogs";
 
 const SELECT_CLASS =
@@ -59,6 +57,7 @@ const SELECT_CLASS =
 
 export default function AttendancePage() {
   const role = useRole();
+  const currentUser = useCurrentUser();
   const allowed = role === "employee";
 
   const today = companyToday();
@@ -98,7 +97,7 @@ export default function AttendancePage() {
   const employeesQ = useQuery({
     queryKey: ["employees"],
     queryFn: employees.list,
-    enabled: allowed && canManage,
+    enabled: allowed,
   });
 
   const people = useMemo(
@@ -135,18 +134,26 @@ export default function AttendancePage() {
         <header className="mb-6 anim-rise">
           <h1 className="font-display text-[28px] tracking-tight text-ink">Отметки</h1>
           <p className="mt-2 text-[14px] text-ink-3">
-            Приход с фото и снимком экрана, уход с отчётом за день.
-            {canManage && " Вы видите отметки всей команды и можете их подтверждать."}
+            Кто во сколько пришёл, что сделал за день — с фото и снимком экрана. Видно всей команде.
+            {canManage && " Вы можете подтверждать и исправлять отметки."}
           </p>
         </header>
 
         <TodayCard query={todayQ} />
+        {todayQ.data && <TeamToday team={todayQ.data.team} />}
+
+        <h2 className="mt-10 mb-1 font-display text-[20px] tracking-tight text-ink">
+          За период
+        </h2>
+        <p className="text-[13px] text-ink-3">
+          Итоги, сводка по сотрудникам и журнал. По умолчанию — текущий месяц.
+        </p>
 
         <section className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 my-6 stagger">
           <SummaryStats summary={summaryQ.data} />
         </section>
 
-        {canManage && summaryQ.data && summaryQ.data.by_user.length > 0 && (
+        {summaryQ.data && summaryQ.data.by_user.length > 0 && (
           <ByUserPanel
             summary={summaryQ.data}
             active={userFilter}
@@ -171,7 +178,7 @@ export default function AttendancePage() {
               className="w-full md:w-[160px]"
             />
           </FilterField>
-          {canManage && (
+          {people.length > 0 && (
             <FilterField label="Сотрудник">
               <select
                 value={userFilter ?? ""}
@@ -240,41 +247,19 @@ export default function AttendancePage() {
 
         <Panel>
           <PanelHeader>
-            <PanelTitle>Журнал</PanelTitle>
+            <PanelTitle>Журнал по дням</PanelTitle>
             <span className="text-[12px] text-ink-3">
               {paged.query.isLoading
                 ? "Загрузка…"
                 : `${paged.total} ${plural(paged.total, "отметка", "отметки", "отметок")}`}
             </span>
           </PanelHeader>
-          <Table>
-            <THead>
-              <TR>
-                <TH>Дата</TH>
-                {canManage && <TH>Сотрудник</TH>}
-                <TH>Статус</TH>
-                <TH className="text-right">Приход</TH>
-                <TH className="text-right">Уход</TH>
-                <TH className="text-right hidden sm:table-cell">Часы</TH>
-                <TH className="hidden md:table-cell">Фото / экран</TH>
-                <TH className="hidden lg:table-cell">Что сделано</TH>
-                <TH>Проверка</TH>
-                <TH className="w-20"></TH>
-              </TR>
-            </THead>
-            <tbody>
-              {paged.items.map((r) => (
-                <RecordRow key={r.id} r={r} canManage={canManage} />
-              ))}
-              {!paged.query.isLoading && paged.items.length === 0 && (
-                <TR>
-                  <TD colSpan={canManage ? 10 : 9} className="text-center text-ink-4 py-12">
-                    За выбранный период отметок нет.
-                  </TD>
-                </TR>
-              )}
-            </tbody>
-          </Table>
+          <Journal
+            records={paged.items}
+            canManage={canManage}
+            currentUserId={currentUser?.id ?? null}
+            loading={paged.query.isLoading}
+          />
           <LoadMore
             shown={paged.items.length}
             total={paged.total}
@@ -534,7 +519,12 @@ function ByUserPanel({
                   onClick={() => onSelect(row.user)}
                   className={cn("cursor-pointer", active === row.user && "bg-accent-soft")}
                 >
-                  <TD className="text-ink whitespace-nowrap">{row.user_name}</TD>
+                  <TD className="text-ink whitespace-nowrap">
+                    <span className="flex items-center gap-2.5">
+                      <Avatar name={row.user_name} size={26} />
+                      {row.user_name}
+                    </span>
+                  </TD>
                   <TD className="text-right tabular-nums">{row.total}</TD>
                   <TD className={cn("text-right tabular-nums", row.late > 0 && "text-tag-yellow-fg")}>
                     {row.late}
@@ -554,130 +544,6 @@ function ByUserPanel({
         </Table>
       </PanelBody>
     </Panel>
-  );
-}
-
-/* ------------------------------ Journal ------------------------------ */
-
-function RecordRow({ r, canManage }: { r: AttendanceRecord; canManage: boolean }) {
-  const qc = useQueryClient();
-  const meta = ATTENDANCE_STATUS_META[r.status];
-
-  const confirm = useMutation({
-    mutationFn: () => attendance.confirm(r.id, !r.confirmed),
-    onSuccess: (saved) => {
-      invalidateAttendance(qc);
-      toast.success(saved.confirmed ? "Подтверждено." : "Подтверждение снято.");
-    },
-    onError: (err) => toast.error(asApiError(err).message),
-  });
-  const remove = useMutation({
-    mutationFn: () => attendance.remove(r.id),
-    onSuccess: () => {
-      invalidateAttendance(qc);
-      toast.success("Отметка удалена.");
-    },
-    onError: (err) => toast.error(asApiError(err).message),
-  });
-
-  const canEditOwn = !canManage && !r.confirmed;
-  const caption = `${r.user_name} · ${formatWorkday(r.date)}`;
-
-  return (
-    <TR>
-      <TD className="text-ink-2 whitespace-nowrap">{formatWorkday(r.date)}</TD>
-      {canManage && <TD className="text-ink whitespace-nowrap">{r.user_name}</TD>}
-      <TD>
-        <Badge tone={meta.tone}>{meta.label}</Badge>
-      </TD>
-      <TD className="text-right tabular-nums whitespace-nowrap">{formatAttendanceTime(r.check_in_at)}</TD>
-      <TD className="text-right tabular-nums whitespace-nowrap">
-        {r.is_open ? (
-          <span className="text-ink-4">на работе</span>
-        ) : (
-          formatAttendanceTime(r.check_out_at)
-        )}
-      </TD>
-      <TD className="text-right tabular-nums whitespace-nowrap hidden sm:table-cell">{formatHours(r.worked_hours)}</TD>
-      <TD className="hidden md:table-cell">
-        {r.check_in_at ? (
-          <div className="flex gap-1.5">
-            <CaptureThumb recordId={r.id} kind="photo" available={r.has_photo} caption={caption} />
-            <CaptureThumb
-              recordId={r.id}
-              kind="screenshot"
-              available={r.has_screenshot}
-              caption={caption}
-            />
-          </div>
-        ) : (
-          <span className="text-ink-4">—</span>
-        )}
-      </TD>
-      <TD className="hidden lg:table-cell min-w-[220px] max-w-[320px]">
-        <p className="text-[13px] text-ink-2 line-clamp-2 whitespace-pre-line" title={r.work_summary}>
-          {r.work_summary || r.comment || <span className="text-ink-4">—</span>}
-        </p>
-      </TD>
-      <TD>
-        {canManage ? (
-          <button
-            type="button"
-            onClick={() => confirm.mutate()}
-            disabled={confirm.isPending}
-            title={r.confirmed ? `Подтвердил: ${r.confirmed_by_name}. Нажмите, чтобы снять.` : "Подтвердить"}
-            className={cn(
-              "inline-flex items-center gap-1 h-7 px-2 rounded-md text-[12px] transition-colors",
-              r.confirmed
-                ? "bg-tag-green-bg text-tag-green-fg hover:opacity-80"
-                : "border border-hairline-strong text-ink-3 hover:text-ink hover:bg-surface-2"
-            )}
-          >
-            {r.confirmed ? <CircleCheck className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-            {r.confirmed ? "Подтверждено" : "Подтвердить"}
-          </button>
-        ) : r.confirmed ? (
-          <Badge tone="green">Подтверждено</Badge>
-        ) : (
-          <span className="text-[12px] text-ink-4">ожидает</span>
-        )}
-      </TD>
-      <TD>
-        <div className="flex items-center justify-end gap-1">
-          {(canManage || canEditOwn) && (
-            <RecordEditDialog
-              record={r}
-              asManager={canManage}
-              trigger={
-                <button
-                  type="button"
-                  title={canManage ? "Исправить" : "Изменить отчёт"}
-                  className="h-7 w-7 grid place-items-center rounded text-ink-3 hover:text-ink hover:bg-surface-2 transition-colors"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-              }
-            />
-          )}
-          {canManage && (
-            <button
-              type="button"
-              title="Удалить"
-              disabled={remove.isPending}
-              onClick={() => {
-                if (confirm.isPending) return;
-                if (window.confirm(`Удалить отметку «${r.user_name}» за ${formatWorkday(r.date)}? Фото и снимок экрана тоже удалятся.`)) {
-                  remove.mutate();
-                }
-              }}
-              className="h-7 w-7 grid place-items-center rounded text-ink-3 hover:text-danger hover:bg-tag-red-bg/30 transition-colors"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </TD>
-    </TR>
   );
 }
 

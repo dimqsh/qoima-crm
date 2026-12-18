@@ -28,6 +28,7 @@ from src.attendance.services import (
     image_content_type,
     local_today,
     open_record_for_check_out,
+    team_members,
 )
 
 MANAGER_ACTIONS = {"destroy", "confirm"}
@@ -44,6 +45,10 @@ class AttendancePermission(permissions.BasePermission):
         return True
 
     def has_object_permission(self, request, view, obj):
+        # The whole team sees everyone's records and captures; only the owner
+        # (or a manager) may change one.
+        if request.method in permissions.SAFE_METHODS:
+            return True
         return obj.user_id == request.user.id or can_manage_attendance(request.user)
 
 
@@ -57,7 +62,8 @@ class AttendanceViewSet(
     """
     Daily attendance: check-in with a camera photo and a screenshot,
     check-out with what was done, absences, and manager review.
-    Employees see only their own records; managers see everyone's.
+    Every employee sees the whole team's records (times, reports, captures);
+    managers additionally confirm, correct and delete.
     """
 
     serializer_class = AttendanceRecordSerializer
@@ -67,10 +73,7 @@ class AttendanceViewSet(
     # --- queryset -----------------------------------------------------------
 
     def get_queryset(self):
-        queryset = AttendanceRecord.objects.select_related("user", "confirmed_by")
-        if not can_manage_attendance(self.request.user):
-            return queryset.filter(user=self.request.user)
-        return queryset
+        return AttendanceRecord.objects.select_related("user", "confirmed_by")
 
     def filter_queryset(self, queryset):
         params = self.request.query_params
@@ -121,6 +124,28 @@ class AttendanceViewSet(
         pending = open_record_for_check_out(request.user)
         if pending is not None and pending.date == today:
             pending = None
+
+        today_records = {
+            r.user_id: r
+            for r in AttendanceRecord.objects.select_related("user", "confirmed_by").filter(
+                date=today
+            )
+        }
+        team = []
+        for member in team_members():
+            member_record = today_records.get(member.id)
+            team.append(
+                {
+                    "user": member.id,
+                    "user_name": display_name(member),
+                    "position": getattr(getattr(member, "employee", None), "role", ""),
+                    "record": (
+                        AttendanceRecordSerializer(member_record).data
+                        if member_record
+                        else None
+                    ),
+                }
+            )
         return Response(
             {
                 "date": today.isoformat(),
@@ -131,6 +156,7 @@ class AttendanceViewSet(
                 "can_manage": can_manage_attendance(request.user),
                 "late_after": settings.ATTENDANCE_LATE_AFTER,
                 "time_zone": settings.ATTENDANCE_TIME_ZONE,
+                "team": team,
             }
         )
 

@@ -57,6 +57,16 @@ function cameraErrorMessage(err: unknown): string {
   }
 }
 
+/** Reads a Blob as a data: URL (no object URL to revoke, safe across re-mounts). */
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new CaptureError("Не удалось прочитать снимок."));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function stopStream(stream: MediaStream | null | undefined) {
   stream?.getTracks().forEach((track) => track.stop());
 }

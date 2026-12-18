@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Camera, ImageOff, Loader2, Monitor } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { attendance } from "@/lib/endpoints";
-import { useBlobUrl } from "@/lib/use-blob-url";
+import { blobToDataUrl } from "@/lib/capture";
 import { cn } from "@/lib/utils";
 
 type Kind = "photo" | "screenshot";
@@ -15,16 +15,15 @@ const KIND_LABEL: Record<Kind, string> = {
   screenshot: "Снимок экрана",
 };
 
-/** Object URL for a private capture; revoked when no longer used. */
+/** A private capture, fetched with the auth header and kept as a data: URL. */
 function useCaptureUrl(recordId: number, kind: Kind, enabled: boolean) {
   const q = useQuery({
     queryKey: ["attendance-capture", recordId, kind],
-    queryFn: () => attendance.capture(recordId, kind),
+    queryFn: async () => blobToDataUrl(await attendance.capture(recordId, kind)),
     enabled,
     staleTime: 5 * 60 * 1000,
   });
-  const url = useBlobUrl(q.data);
-  return { url, isLoading: q.isLoading, isError: q.isError };
+  return { url: q.data ?? null, isLoading: q.isLoading, isError: q.isError };
 }
 
 export function CaptureThumb({
@@ -38,12 +37,12 @@ export function CaptureThumb({
   kind: Kind;
   available: boolean;
   caption?: string;
-  size?: "sm" | "lg";
+  size?: "sm" | "md" | "lg";
 }) {
   const [open, setOpen] = useState(false);
   const { url, isLoading, isError } = useCaptureUrl(recordId, kind, available);
   const Icon = kind === "photo" ? Camera : Monitor;
-  const box = size === "lg" ? "h-24 w-32" : "h-9 w-12";
+  const box = { sm: "h-9 w-12", md: "h-12 w-16", lg: "h-24 w-32" }[size];
 
   if (!available) {
     return (

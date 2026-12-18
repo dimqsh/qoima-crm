@@ -42,6 +42,19 @@ const dayFmt = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "UTC",
 });
 
+const dayLongFmt = new Intl.DateTimeFormat("ru-RU", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+});
+
+/** "пятница, 18 декабря" for a YYYY-MM-DD workday. */
+export function formatWorkdayLong(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? date : dayLongFmt.format(d);
+}
+
 /** "09:45" in company time, or "—". */
 export function formatAttendanceTime(iso: string | null | undefined): string {
   if (!iso) return "—";

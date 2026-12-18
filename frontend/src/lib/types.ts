@@ -996,6 +996,15 @@ export interface AttendanceToday {
   /** Local HH:MM after which an office check-in counts as late. */
   late_after: string;
   time_zone: string;
+  /** Every active employee with today's record (null = not checked in yet). */
+  team: AttendanceTeamMember[];
+}
+
+export interface AttendanceTeamMember {
+  user: number;
+  user_name: string;
+  position: string;
+  record: AttendanceRecord | null;
 }
 
 export interface AttendanceFilters {

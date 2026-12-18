@@ -2,6 +2,7 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -57,6 +58,16 @@ def can_use_attendance(user):
 
 def can_manage_attendance(user):
     return has_employee_flag(user, "attendance_can_manage")
+
+
+def team_members():
+    """Active employees who are expected to check in, ordered by name."""
+    return (
+        get_user_model()
+        .objects.filter(is_active=True, role=UserRole.EMPLOYEE, employee__isnull=False)
+        .select_related("employee")
+        .order_by("first_name", "last_name", "username")
+    )
 
 
 def open_record_for_check_out(user):

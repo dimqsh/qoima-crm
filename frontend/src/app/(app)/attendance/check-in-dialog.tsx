@@ -20,13 +20,13 @@ import { asApiError } from "@/lib/api";
 import { attendance } from "@/lib/endpoints";
 import {
   CaptureError,
+  blobToDataUrl,
   cameraStill,
   captureWholeScreen,
   isScreenCaptureSupported,
   openFrontCamera,
   stopStream,
 } from "@/lib/capture";
-import { useBlobUrl } from "@/lib/use-blob-url";
 import { cn } from "@/lib/utils";
 
 const COUNTDOWN_SECONDS = 3;
@@ -62,8 +62,8 @@ export function CheckInDialog({
   const [remote, setRemote] = useState(false);
   const [comment, setComment] = useState("");
 
-  const photoUrl = useBlobUrl(photo);
-  const screenshotUrl = useBlobUrl(screenshot);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
 
   const stopCamera = useCallback(() => {
     stopStream(streamRef.current);
@@ -75,6 +75,7 @@ export function CheckInDialog({
   const startCamera = useCallback(async () => {
     setCameraError(null);
     setPhoto(null);
+    setPhotoUrl(null);
     setCameraStarting(true);
     try {
       const stream = await openFrontCamera();
@@ -105,8 +106,9 @@ export function CheckInDialog({
     const video = videoRef.current;
     if (!video) return;
     cameraStill(video)
-      .then((blob) => {
+      .then(async (blob) => {
         setPhoto(blob);
+        setPhotoUrl(await blobToDataUrl(blob));
         stopCamera();
       })
       .catch((err) => {
@@ -119,7 +121,9 @@ export function CheckInDialog({
     stopCamera();
     setCameraError(null);
     setPhoto(null);
+    setPhotoUrl(null);
     setScreenshot(null);
+    setScreenshotUrl(null);
     setScreenError(null);
     setRemote(false);
     setComment("");
@@ -142,7 +146,9 @@ export function CheckInDialog({
     setScreenError(null);
     setScreenBusy(true);
     try {
-      setScreenshot(await captureWholeScreen());
+      const blob = await captureWholeScreen();
+      setScreenshot(blob);
+      setScreenshotUrl(await blobToDataUrl(blob));
     } catch (err) {
       setScreenError(messageOf(err));
     } finally {

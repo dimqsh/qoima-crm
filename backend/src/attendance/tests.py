@@ -237,14 +237,47 @@ class VisibilityAndReviewTests(AttendanceTestBase):
         self.alice_record = AttendanceRecord.objects.get(user=self.alice)
         self.bob_record = AttendanceRecord.objects.get(user=self.bob)
 
-    def test_employee_sees_only_own_records_and_captures(self):
+    def test_every_employee_sees_whole_team_with_captures(self):
         self.client.force_authenticate(self.alice)
 
         listed = self.client.get("/api/attendance/")
         others_photo = self.client.get(f"/api/attendance/{self.bob_record.id}/photo/")
+        summary = self.client.get("/api/attendance/summary/")
 
-        self.assertEqual([r["id"] for r in listed.data["results"]], [self.alice_record.id])
-        self.assertEqual(others_photo.status_code, 404)
+        self.assertEqual(listed.data["count"], 2)
+        self.assertEqual(others_photo.status_code, 200)
+        self.assertEqual(summary.data["totals"]["total"], 2)
+
+    def test_employee_cannot_change_someone_elses_record(self):
+        self.client.force_authenticate(self.alice)
+
+        response = self.client.patch(
+            f"/api/attendance/{self.bob_record.id}/",
+            {"work_summary": "Чужой отчёт"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.bob_record.refresh_from_db()
+        self.assertEqual(self.bob_record.work_summary, "")
+
+    def test_collaborator_cannot_see_team_records(self):
+        self.client.force_authenticate(self.collaborator)
+
+        self.assertEqual(self.client.get("/api/attendance/").status_code, 403)
+        photo = self.client.get(f"/api/attendance/{self.bob_record.id}/photo/")
+        self.assertEqual(photo.status_code, 403)
+
+    def test_today_lists_whole_team_including_not_checked_in(self):
+        self.client.force_authenticate(self.alice)
+        with at(utc(2026, 12, 18, 8)):
+            response = self.client.get("/api/attendance/today/")
+
+        team = {row["user_name"]: row for row in response.data["team"]}
+        self.assertEqual(set(team), {"Алия Ахметова", "bob", "boss"})
+        self.assertEqual(team["bob"]["record"]["status"], "late")
+        self.assertEqual(team["bob"]["position"], "Designer")
+        self.assertIsNone(team["boss"]["record"])
 
     def test_manager_sees_everyone_and_filters(self):
         self.client.force_authenticate(self.manager)
