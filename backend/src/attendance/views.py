@@ -1,3 +1,4 @@
+import json
 from collections import defaultdict
 
 from django.conf import settings
@@ -11,6 +12,13 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from src.attendance.models import AttendanceRecord
+from src.attendance.sheet_import import (
+    SheetImportError,
+    apply_import,
+    candidate_users,
+    parse_attendance_sheet,
+    plan_import,
+)
 from src.attendance.serializers import (
     AbsenceSerializer,
     AttendanceRecordSerializer,
@@ -31,7 +39,7 @@ from src.attendance.services import (
     team_members,
 )
 
-MANAGER_ACTIONS = {"destroy", "confirm"}
+MANAGER_ACTIONS = {"destroy", "confirm", "import_sheet"}
 
 
 class AttendancePermission(permissions.BasePermission):
@@ -250,6 +258,71 @@ class AttendanceViewSet(
             record.confirmed_at = None
         record.save(update_fields=["confirmed_by", "confirmed_at", "updated_at"])
         return Response(AttendanceRecordSerializer(record).data)
+
+    @action(detail=False, methods=["post"], url_path="import-sheet")
+    def import_sheet(self, request):
+        """Old Google Sheet (.xlsx) → records. commit=false only previews."""
+        upload = request.FILES.get("file")
+        if upload is None:
+            raise ValidationError({"detail": "Прикрепите файл таблицы .xlsx."})
+        try:
+            mapping = json.loads(request.data.get("mapping") or "{}")
+        except ValueError:
+            raise ValidationError({"detail": "Неверное сопоставление сотрудников."})
+        if not isinstance(mapping, dict):
+            raise ValidationError({"detail": "Неверное сопоставление сотрудников."})
+        mapping = {
+            str(k): (int(v) if isinstance(v, (int, str)) and str(v).isdigit() else None)
+            for k, v in mapping.items()
+        }
+        commit = str(request.data.get("commit", "")).lower() in ("1", "true", "yes")
+
+        try:
+            rows = parse_attendance_sheet(upload)
+        except SheetImportError as exc:
+            raise ValidationError({"detail": str(exc)})
+
+        users = candidate_users()
+        people, plan = plan_import(rows, mapping, users)
+        created = apply_import(plan, request.user) if commit else 0
+        labels = dict(AttendanceRecord.Status.choices)
+
+        def hhmm(value):
+            return value.strftime("%H:%M") if value else None
+
+        return Response(
+            {
+                "committed": commit,
+                "created": created,
+                "users": [{"id": u.id, "name": display_name(u)} for u in users],
+                "people": [
+                    {
+                        "name": name,
+                        "user": user.id if user else None,
+                        "rows": sum(1 for r, *_ in plan if r.name == name),
+                    }
+                    for name, user in people.items()
+                ],
+                "rows": [
+                    {
+                        "row": row.row,
+                        "date": row.date.isoformat(),
+                        "name": row.name,
+                        "user_name": display_name(user) if user else None,
+                        "status": status,
+                        "status_label": labels.get(status) if status else None,
+                        "check_in": hhmm(row.check_in),
+                        "check_out": hhmm(row.check_out),
+                        "confirmed": row.confirmed,
+                        "has_photo": row.photo is not None,
+                        "work_summary": row.summary,
+                        "action": action,
+                        "problems": row.problems,
+                    }
+                    for row, user, status, action in plan
+                ],
+            }
+        )
 
     @action(detail=False, methods=["get"])
     def summary(self, request):

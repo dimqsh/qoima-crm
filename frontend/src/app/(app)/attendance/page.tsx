@@ -43,6 +43,7 @@ import type {
   AttendanceToday,
 } from "@/lib/types";
 import { CaptureThumb } from "./capture-thumb";
+import { ImportSheetDialog } from "./import-dialog";
 import { Journal } from "./journal";
 import { TeamToday } from "./team-today";
 import { CheckInDialog } from "./check-in-dialog";
@@ -132,7 +133,10 @@ export default function AttendancePage() {
       <Topbar eyebrow="Команда" title="Отметки" />
       <main className="flex-1 px-4 sm:px-6 lg:px-10 py-6 sm:py-10 max-w-[1280px] mx-auto w-full">
         <header className="mb-6 anim-rise">
-          <h1 className="font-display text-[28px] tracking-tight text-ink">Отметки</h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="font-display text-[28px] tracking-tight text-ink">Отметки</h1>
+            {canManage && <ImportSheetDialog />}
+          </div>
           <p className="mt-2 text-[14px] text-ink-3">
             Кто во сколько пришёл, что сделал за день — с фото и снимком экрана. Видно всей команде.
             {canManage && " Вы можете подтверждать и исправлять отметки."}

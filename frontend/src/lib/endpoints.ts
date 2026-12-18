@@ -1,6 +1,7 @@
 import { api } from "./api";
 import type {
   AttendanceAbsenceStatus,
+  AttendanceImportResult,
   AttendanceFilters,
   AttendanceRecord,
   AttendanceRecordPatch,
@@ -716,6 +717,16 @@ export const attendance = {
       .then((r) => r.data),
   remove: (id: number) =>
     api.delete<void>(`/attendance/${id}/`).then(() => undefined),
+  /** Old Google Sheet (.xlsx): commit=false previews, true creates records. */
+  importSheet: (file: File, mapping: Record<string, number | null>, commit: boolean) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("mapping", JSON.stringify(mapping));
+    form.append("commit", commit ? "true" : "false");
+    return api
+      .post<AttendanceImportResult>("/attendance/import-sheet/", form, { timeout: 120_000 })
+      .then((r) => r.data);
+  },
   /** Private capture as a Blob (needs the auth header, so no plain <img src>). */
   capture: (id: number, kind: "photo" | "screenshot") =>
     api

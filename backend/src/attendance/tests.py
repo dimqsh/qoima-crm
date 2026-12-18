@@ -376,3 +376,180 @@ class VisibilityAndReviewTests(AttendanceTestBase):
             [row["user_name"] for row in response.data["by_user"]],
             ["bob", "Алия Ахметова"],
         )
+
+
+def build_sheet_xlsx(rows, images=()):
+    """A minimal .xlsx shaped like the team's old "Учет посещаемости" sheet.
+
+    rows: list of lists of cell values (str or float) starting at row 10;
+    images: [(row, col, bytes)] anchored at the top-left of that cell.
+    """
+    import io
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    header = [
+        "Дата", "ФИО сотрудника", "Статус", "Время прихода", "Время ухода",
+        "Отработано часов", "Фото с компа (приход / время на экране)",
+        "Фото с рабочего места (уход / присутствие)", "Подтверждение",
+        "Причина отсутствия / Комментарий", "Что было сделано за день",
+    ]
+
+    def cell(r, c, value):
+        ref = f"{chr(64 + c)}{r}"
+        if isinstance(value, (int, float)):
+            return f'<c r="{ref}"><v>{value}</v></c>'
+        return f'<c r="{ref}" t="inlineStr"><is><t>{escape(value)}</t></is></c>'
+
+    sheet_rows = [
+        f'<row r="9">{"".join(cell(9, i + 2, h) for i, h in enumerate(header))}</row>'
+    ]
+    for offset, values in enumerate(rows):
+        r = 10 + offset
+        cells = "".join(cell(r, i + 2, v) for i, v in enumerate(values) if v not in (None, ""))
+        sheet_rows.append(f'<row r="{r}" ht="100" customHeight="1">{cells}</row>')
+
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg = "http://schemas.openxmlformats.org/package/2006/relationships"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{main}" xmlns:r="{rel_ns}"><sheets>'
+            f'<sheet name="Учет посещаемости" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        )
+        z.writestr(
+            "xl/_rels/workbook.xml.rels",
+            f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="ws" '
+            f'Target="worksheets/sheet1.xml"/></Relationships>',
+        )
+        z.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<worksheet xmlns="{main}"><sheetFormatPr defaultRowHeight="15.75" '
+            f'defaultColWidth="12.63"/><sheetData>{"".join(sheet_rows)}</sheetData></worksheet>',
+        )
+        if images:
+            z.writestr(
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="drawing" '
+                f'Target="../drawings/drawing1.xml"/></Relationships>',
+            )
+            anchors, rels = [], []
+            for i, (r, c, data) in enumerate(images, start=1):
+                z.writestr(f"xl/media/image{i}.jpg", data)
+                rels.append(
+                    f'<Relationship Id="rId{i}" Type="image" Target="../media/image{i}.jpg"/>'
+                )
+                anchors.append(
+                    f"<xdr:oneCellAnchor><xdr:from><xdr:col>{c - 1}</xdr:col><xdr:colOff>0</xdr:colOff>"
+                    f"<xdr:row>{r - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>"
+                    f'<xdr:ext cx="600000" cy="600000"/><xdr:pic><xdr:blipFill>'
+                    f'<a:blip r:embed="rId{i}"/></xdr:blipFill></xdr:pic></xdr:oneCellAnchor>'
+                )
+            z.writestr(
+                "xl/drawings/drawing1.xml",
+                '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+                'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                f'xmlns:r="{rel_ns}">{"".join(anchors)}</xdr:wsDr>',
+            )
+            z.writestr(
+                "xl/drawings/_rels/drawing1.xml.rels",
+                f'<Relationships xmlns="{pkg}">{"".join(rels)}</Relationships>',
+            )
+    return buf.getvalue()
+
+
+# Excel serial for 2026-12-15
+DEC_15 = 46371
+
+
+class SheetImportTests(AttendanceTestBase):
+    def sheet(self):
+        return build_sheet_xlsx(
+            [
+                # date, name, status, in, out, hours, photo, photo out, confirmed, comment, summary
+                [DEC_15, "Алия Ахметова", "Опоздал", 0.4583333333, 0.75, "", "", "",
+                 "Подтверждено", "", "Сделала отчёт"],
+                [DEC_15, "bob", "Присутствует", "10:30:00", "00:00:00", "", "", "", "", "", ""],
+                [DEC_15 + 1, "Алия", "Больничный", "", "", "", "", "", "", "Температура", ""],
+                [DEC_15 + 1, "Неизвестный", "Присутствует", "7.00", "", "", "", "", "", "", ""],
+                [DEC_15 + 1, "bob", "", "", "", "", "Работал из дома", "", "", "", ""],
+            ],
+            images=[(10, 8, JPEG)],
+        )
+
+    def post(self, user, commit=False, mapping=None):
+        import json
+
+        self.client.force_authenticate(user)
+        data = {
+            "file": SimpleUploadedFile("sheet.xlsx", self.sheet()),
+            "commit": "true" if commit else "false",
+        }
+        if mapping is not None:
+            data["mapping"] = json.dumps(mapping)
+        return self.client.post("/api/attendance/import-sheet/", data, format="multipart")
+
+    def test_preview_matches_people_and_changes_nothing(self):
+        response = self.post(self.manager)
+
+        self.assertEqual(response.status_code, 200)
+        people = {p["name"]: p["user"] for p in response.data["people"]}
+        self.assertEqual(people["Алия Ахметова"], self.alice.id)
+        self.assertEqual(people["Алия"], self.alice.id)
+        self.assertEqual(people["bob"], self.bob.id)
+        self.assertIsNone(people["Неизвестный"])
+        actions = [r["action"] for r in response.data["rows"]]
+        self.assertEqual(actions, ["create", "create", "create", "skip_no_user", "skip_empty"])
+        first = response.data["rows"][0]
+        self.assertEqual((first["check_in"], first["check_out"]), ("11:00", "18:00"))
+        self.assertTrue(first["has_photo"])
+        self.assertEqual(AttendanceRecord.objects.count(), 0)
+
+    def test_commit_creates_records_once(self):
+        response = self.post(self.manager, commit=True)
+
+        self.assertEqual(response.data["created"], 3)
+        alice_day = AttendanceRecord.objects.get(user=self.alice, date="2026-12-15")
+        self.assertEqual(alice_day.status, "late")
+        self.assertEqual(alice_day.check_in_at, utc(2026, 12, 15, 6))
+        self.assertEqual(alice_day.check_out_at, utc(2026, 12, 15, 13))
+        self.assertEqual(alice_day.work_summary, "Сделала отчёт")
+        self.assertEqual(alice_day.confirmed_by, self.manager)
+        self.assertTrue(alice_day.check_in_photo)
+        self.assertEqual(
+            self.client.get(f"/api/attendance/{alice_day.id}/photo/").status_code, 200
+        )
+        bob_day = AttendanceRecord.objects.get(user=self.bob, date="2026-12-15")
+        # left at 00:00 -> the next calendar day, not before arrival
+        self.assertEqual(bob_day.check_out_at, utc(2026, 12, 15, 19))
+        self.assertIsNone(bob_day.confirmed_at)
+        sick = AttendanceRecord.objects.get(user=self.alice, date="2026-12-16")
+        self.assertEqual((sick.status, sick.comment, sick.check_in_at), ("sick", "Температура", None))
+
+        again = self.post(self.manager, commit=True)
+        self.assertEqual(again.data["created"], 0)
+        self.assertEqual(AttendanceRecord.objects.count(), 3)
+
+    def test_manual_mapping_overrides_the_guess(self):
+        response = self.post(
+            self.manager, commit=True, mapping={"Неизвестный": self.bob.id, "Алия": None}
+        )
+
+        self.assertEqual(response.data["created"], 3)
+        unknown = AttendanceRecord.objects.get(user=self.bob, date="2026-12-16")
+        self.assertEqual(unknown.check_in_at, utc(2026, 12, 16, 2))
+        self.assertFalse(AttendanceRecord.objects.filter(user=self.alice, date="2026-12-16").exists())
+
+    def test_only_managers_can_import(self):
+        self.assertEqual(self.post(self.alice).status_code, 403)
+
+    def test_rejects_a_file_that_is_not_xlsx(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            "/api/attendance/import-sheet/",
+            {"file": SimpleUploadedFile("x.xlsx", b"not a zip")},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
