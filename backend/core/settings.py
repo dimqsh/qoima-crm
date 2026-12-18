@@ -152,6 +152,8 @@ ATTENDANCE_TIME_ZONE = os.getenv("ATTENDANCE_TIME_ZONE", "Asia/Almaty")
 ATTENDANCE_LATE_AFTER = os.getenv("ATTENDANCE_LATE_AFTER", "10:30")
 # Max size of one attendance image upload, in bytes.
 ATTENDANCE_MAX_IMAGE_BYTES = int(os.getenv("ATTENDANCE_MAX_IMAGE_BYTES", 8 * 1024 * 1024))
+# Post check-in photos to Telegram in a background thread (tests run it inline).
+ATTENDANCE_TELEGRAM_ASYNC = os.getenv("ATTENDANCE_TELEGRAM_ASYNC", "true").lower() == "true"
 
 AUTH_USER_MODEL = "users.User"
 

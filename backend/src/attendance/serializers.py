@@ -49,10 +49,10 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
         return display_name(obj.user)
 
     def get_has_photo(self, obj):
-        return bool(obj.check_in_photo)
+        return obj.has_photo
 
     def get_has_screenshot(self, obj):
-        return bool(obj.check_in_screenshot)
+        return obj.has_screenshot
 
     def get_is_open(self, obj):
         return obj.check_in_at is not None and obj.check_out_at is None

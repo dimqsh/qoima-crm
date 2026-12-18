@@ -3,7 +3,7 @@ from collections import defaultdict
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework import mixins, permissions, status, viewsets
@@ -11,6 +11,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from src.attendance import telegram_storage
 from src.attendance.models import AttendanceRecord
 from src.attendance.sheet_import import (
     SheetImportError,
@@ -118,6 +119,8 @@ class AttendanceViewSet(
         for stored in (photo, screenshot):
             if stored:
                 stored.delete(save=False)
+        if instance.tg_message_ids:
+            telegram_storage.delete_messages(instance)
 
     # --- employee flow ------------------------------------------------------
 
@@ -132,6 +135,11 @@ class AttendanceViewSet(
         pending = open_record_for_check_out(request.user)
         if pending is not None and pending.date == today:
             pending = None
+
+        # photos still on the server move to Telegram a few at a time
+        photo_storage = telegram_storage.storage_status()
+        if photo_storage["telegram_connected"] and photo_storage["pending_on_server"]:
+            telegram_storage.push_pending_in_background(limit=5)
 
         today_records = {
             r.user_id: r
@@ -165,6 +173,7 @@ class AttendanceViewSet(
                 "late_after": settings.ATTENDANCE_LATE_AFTER,
                 "time_zone": settings.ATTENDANCE_TIME_ZONE,
                 "team": team,
+                "photo_storage": photo_storage,
             }
         )
 
@@ -191,6 +200,11 @@ class AttendanceViewSet(
         try:
             with transaction.atomic():
                 record.save()
+                transaction.on_commit(
+                    lambda: telegram_storage.push_pending_in_background(
+                        limit=1, record_ids=[record.id]
+                    )
+                )
         except IntegrityError:
             for stored in (record.check_in_photo, record.check_in_screenshot):
                 if stored:
@@ -285,6 +299,8 @@ class AttendanceViewSet(
         users = candidate_users()
         people, plan = plan_import(rows, mapping, users)
         created = apply_import(plan, request.user) if commit else 0
+        if created:
+            telegram_storage.push_pending_in_background()
         labels = dict(AttendanceRecord.Status.choices)
 
         def hhmm(value):
@@ -361,13 +377,24 @@ class AttendanceViewSet(
 
     @action(detail=True, methods=["get"])
     def photo(self, request, pk=None):
-        return self._stream(self.get_object().check_in_photo)
+        record = self.get_object()
+        return self._stream(record.check_in_photo, record.tg_photo_file_id)
 
     @action(detail=True, methods=["get"])
     def screenshot(self, request, pk=None):
-        return self._stream(self.get_object().check_in_screenshot)
+        record = self.get_object()
+        return self._stream(record.check_in_screenshot, record.tg_screenshot_file_id)
 
-    def _stream(self, stored):
+    def _stream(self, stored, telegram_file_id=""):
+        if not stored and telegram_file_id:
+            try:
+                data = telegram_storage.download(telegram_file_id)
+            except telegram_storage.TelegramStorageError as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            response = HttpResponse(data, content_type="image/jpeg")
+            response["Cache-Control"] = "private, max-age=86400"
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
         if not stored:
             raise Http404
         try:

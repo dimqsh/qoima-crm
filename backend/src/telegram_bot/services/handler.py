@@ -40,6 +40,14 @@ class TelegramBotService:
 
     def handle_update(self, update: dict) -> dict:
         update_id = update.get("update_id")
+
+        # the attendance photo channel (bot added as admin, posts in it)
+        from src.attendance.telegram_storage import handle_channel_update
+
+        channel_note = handle_channel_update(update)
+        if channel_note:
+            return {"attendance": channel_note}
+
         existing = self._existing_log(update_id)
 
         if existing:
