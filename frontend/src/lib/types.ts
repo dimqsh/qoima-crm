@@ -1000,6 +1000,30 @@ export interface AttendanceToday {
   team: AttendanceTeamMember[];
 }
 
+export interface AttendanceImportRow {
+  row: number;
+  date: string;
+  name: string;
+  user_name: string | null;
+  status: AttendanceStatus | null;
+  status_label: string | null;
+  check_in: string | null;
+  check_out: string | null;
+  confirmed: boolean;
+  has_photo: boolean;
+  work_summary: string;
+  action: "create" | "exists" | "skip_no_user" | "skip_empty";
+  problems: string[];
+}
+
+export interface AttendanceImportResult {
+  committed: boolean;
+  created: number;
+  users: { id: number; name: string }[];
+  people: { name: string; user: number | null; rows: number }[];
+  rows: AttendanceImportRow[];
+}
+
 export interface AttendanceTeamMember {
   user: number;
   user_name: string;
