@@ -43,6 +43,14 @@ def upload_check_in_screenshot(instance, filename):
     return _capture_path(instance, filename, "screen")
 
 
+def upload_check_out_photo(instance, filename):
+    return _capture_path(instance, filename, "out-photo")
+
+
+def upload_check_out_screenshot(instance, filename):
+    return _capture_path(instance, filename, "out-screen")
+
+
 class AttendanceRecord(models.Model):
     """One employee's workday: arrival, departure, proof and what was done."""
 
@@ -79,10 +87,24 @@ class AttendanceRecord(models.Model):
         blank=True,
         max_length=255,
     )
+    check_out_photo = models.FileField(
+        storage=private_storage,
+        upload_to=upload_check_out_photo,
+        blank=True,
+        max_length=255,
+    )
+    check_out_screenshot = models.FileField(
+        storage=private_storage,
+        upload_to=upload_check_out_screenshot,
+        blank=True,
+        max_length=255,
+    )
     # Captures moved to the Telegram channel: the server keeps only these ids
     # and drops its own copy (see src.attendance.telegram_storage).
     tg_photo_file_id = models.CharField(max_length=255, blank=True, default="")
     tg_screenshot_file_id = models.CharField(max_length=255, blank=True, default="")
+    tg_out_photo_file_id = models.CharField(max_length=255, blank=True, default="")
+    tg_out_screenshot_file_id = models.CharField(max_length=255, blank=True, default="")
     tg_message_ids = models.JSONField(blank=True, default=list)
     tg_sync_attempted_at = models.DateTimeField(null=True, blank=True)
     tg_sync_error = models.CharField(max_length=255, blank=True, default="")
@@ -118,6 +140,22 @@ class AttendanceRecord(models.Model):
     @property
     def has_screenshot(self):
         return bool(self.check_in_screenshot) or bool(self.tg_screenshot_file_id)
+
+    @property
+    def has_out_photo(self):
+        return bool(self.check_out_photo) or bool(self.tg_out_photo_file_id)
+
+    @property
+    def has_out_screenshot(self):
+        return bool(self.check_out_screenshot) or bool(self.tg_out_screenshot_file_id)
+
+    def local_captures(self):
+        """(field name, stored file) for every capture still on the server."""
+        return [
+            (field, getattr(self, field))
+            for field in ("check_in_photo", "check_in_screenshot", "check_out_photo", "check_out_screenshot")
+            if getattr(self, field)
+        ]
 
     @property
     def worked_hours(self):

@@ -348,6 +348,18 @@ function TodayCard({
                 size="lg"
                 caption="Сегодня"
               />
+              {record.has_out_photo && (
+                <>
+                  <CaptureThumb recordId={record.id} kind="out-photo" available size="lg" caption="Сегодня" />
+                  <CaptureThumb
+                    recordId={record.id}
+                    kind="out-screenshot"
+                    available={record.has_out_screenshot}
+                    size="lg"
+                    caption="Сегодня"
+                  />
+                </>
+              )}
             </div>
           )}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, LogOut, Save, Thermometer } from "lucide-react";
@@ -24,6 +24,7 @@ import type {
   AttendanceRecord,
   AttendanceStatus,
 } from "@/lib/types";
+import { CaptureSteps, type CaptureResult } from "./capture-steps";
 
 const SELECT_CLASS =
   "h-9 w-full bg-canvas border border-hairline-strong rounded-md px-3 text-[14px] text-ink hover:border-ink-5 focus:border-accent focus:shadow-[0_0_0_3px_rgba(35,131,226,0.18)] outline-none transition-all cursor-pointer";
@@ -71,10 +72,24 @@ export function CheckOutDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState(record.work_summary);
+  const [captures, setCaptures] = useState<CaptureResult>({ photo: null, screenshot: null });
+  const onCaptures = useCallback((result: CaptureResult) => setCaptures(result), []);
+  const ready = Boolean(captures.photo && captures.screenshot);
   const qc = useQueryClient();
 
+  function handleOpenChange(next: boolean) {
+    setOpen(next);
+    setCaptures({ photo: null, screenshot: null });
+    if (next) setSummary(record.work_summary);
+  }
+
   const mutation = useMutation({
-    mutationFn: () => attendance.checkOut({ work_summary: summary.trim() }),
+    mutationFn: () =>
+      attendance.checkOut({
+        work_summary: summary.trim(),
+        photo: captures.photo!,
+        screenshot: captures.screenshot!,
+      }),
     onSuccess: (saved) => {
       invalidateAttendance(qc);
       toast.success(
@@ -82,48 +97,41 @@ export function CheckOutDialog({
           ? `Уход отмечен. За день: ${saved.worked_hours.toLocaleString("ru-RU")} ч.`
           : "Уход отмечен."
       );
-      setOpen(false);
+      handleOpenChange(false);
     },
     onError: (err) => toast.error(asApiError(err).message),
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <div
-        onClick={() => {
-          setSummary(record.work_summary);
-          setOpen(true);
-        }}
-      >
-        {trigger}
-      </div>
-      <DialogContent className="max-w-[560px]">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <div onClick={() => handleOpenChange(true)}>{trigger}</div>
+      <DialogContent className="max-w-[640px]">
         <DialogHeader
           eyebrow={`Отметки · Уход · ${formatWorkday(record.date)}`}
           title="Отметить уход"
-          description={`Пришли в ${formatAttendanceTime(record.check_in_at)}. Время ухода поставится автоматически.`}
+          description={`Пришли в ${formatAttendanceTime(record.check_in_at)}. Система сделает фото с камеры и снимок экрана, время ухода поставится автоматически.`}
         />
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (summary.trim()) mutation.mutate();
+            if (summary.trim() && ready) mutation.mutate();
           }}
         >
+          <CaptureSteps onChange={onCaptures} />
           <Field label="Что было сделано за день">
             <Textarea
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              rows={6}
-              autoFocus
+              rows={5}
               required
               placeholder="Коротко по пунктам: какие задачи закрыли, что продвинули, что осталось"
             />
           </Field>
           <DialogActions
-            onCancel={() => setOpen(false)}
+            onCancel={() => handleOpenChange(false)}
             pending={mutation.isPending}
-            disabled={!summary.trim()}
+            disabled={!summary.trim() || !ready}
             icon={<LogOut className="h-3.5 w-3.5" />}
             label="Отметить уход"
           />

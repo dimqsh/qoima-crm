@@ -977,6 +977,8 @@ export interface AttendanceRecord {
   worked_hours: number | null;
   has_photo: boolean;
   has_screenshot: boolean;
+  has_out_photo: boolean;
+  has_out_screenshot: boolean;
   is_open: boolean;
   work_summary: string;
   comment: string;
@@ -1066,3 +1068,6 @@ export interface AttendanceRecordPatch {
   work_summary?: string;
   comment?: string;
 }
+
+/** Private capture endpoints of an attendance record. */
+export type AttendanceCaptureKind = "photo" | "screenshot" | "out-photo" | "out-screenshot";

@@ -76,12 +76,14 @@ class AttendanceTestBase(TestCase):
                 format="multipart",
             )
 
-    def check_out(self, user, moment, summary="Сделал задачи"):
+    def check_out(self, user, moment, summary="Сделал задачи", captures=True):
         self.client.force_authenticate(user)
+        data = {"work_summary": summary}
+        if captures:
+            data["photo"] = SimpleUploadedFile("p.jpg", JPEG, "image/jpeg")
+            data["screenshot"] = SimpleUploadedFile("s.png", PNG, "image/png")
         with at(moment):
-            return self.client.post(
-                "/api/attendance/check-out/", {"work_summary": summary}, format="json"
-            )
+            return self.client.post("/api/attendance/check-out/", data, format="multipart")
 
 
 class CheckInTests(AttendanceTestBase):
@@ -654,6 +656,26 @@ class TelegramPhotoStorageTests(AttendanceTestBase):
         self.assertEqual(photo.content, b"\xff\xd8\xfftelegram")
         self.download.assert_called_with("big0")
 
+    def test_check_out_captures_go_to_the_channel_as_a_separate_post(self):
+        self.link_channel()
+        record_id = self.check_in(self.alice, utc(2026, 12, 18, 4, 50)).data["id"]
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.check_out(self.alice, utc(2026, 12, 18, 13, 30), summary="Собрал стенд")
+
+        record = AttendanceRecord.objects.get(id=record_id)
+        self.assertEqual((record.tg_out_photo_file_id, record.tg_out_screenshot_file_id), ("big0", "big1"))
+        self.assertFalse(record.check_out_photo)
+        self.assertEqual(list(Path(self.private_root).rglob("*.*")), [])
+        groups = [c[1] for c in self.calls if c[0] == "sendMediaGroup"]
+        self.assertEqual(len(groups), 2)
+        caption = groups[1]["media"][0]["caption"]
+        self.assertIn("уход 18:30", caption)
+        self.assertIn("Собрал стенд", caption)
+        self.client.force_authenticate(self.bob)
+        self.assertEqual(self.client.get(f"/api/attendance/{record_id}/out-photo/").status_code, 200)
+        self.download.assert_called_with("big0")
+
     def test_telegram_down_keeps_photos_on_server_and_retries_later(self):
         from src.attendance import telegram_storage
 
@@ -698,3 +720,40 @@ class TelegramPhotoStorageTests(AttendanceTestBase):
 
         deleted = [c[1] for c in self.calls if c[0] == "deleteMessage"]
         self.assertEqual(deleted, [{"chat_id": -100123, "message_id": 10}, {"chat_id": -100123, "message_id": 11}])
+
+
+class CheckOutCaptureTests(AttendanceTestBase):
+    def test_check_out_stores_photo_and_screenshot_visible_to_team(self):
+        record_id = self.check_in(self.alice, utc(2026, 12, 18, 4, 50)).data["id"]
+
+        response = self.check_out(self.alice, utc(2026, 12, 18, 13, 30))
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data["has_out_photo"])
+        self.assertTrue(response.data["has_out_screenshot"])
+        record = AttendanceRecord.objects.get(id=record_id)
+        self.assertIn("-out-photo-", record.check_out_photo.name)
+        self.client.force_authenticate(self.bob)
+        photo = self.client.get(f"/api/attendance/{record_id}/out-photo/")
+        screen = self.client.get(f"/api/attendance/{record_id}/out-screenshot/")
+        self.assertEqual((photo.status_code, screen.status_code), (200, 200))
+        self.assertEqual(b"".join(photo.streaming_content), JPEG)
+
+    def test_check_out_requires_captures(self):
+        self.check_in(self.alice, utc(2026, 12, 18, 4, 50))
+
+        response = self.check_out(self.alice, utc(2026, 12, 18, 13, 30), captures=False)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("photo", response.data)
+        self.assertIn("screenshot", response.data)
+        self.assertIsNone(AttendanceRecord.objects.get(user=self.alice).check_out_at)
+
+    def test_deleting_a_record_removes_check_out_files(self):
+        record_id = self.check_in(self.alice, utc(2026, 12, 18, 4, 50)).data["id"]
+        self.check_out(self.alice, utc(2026, 12, 18, 13, 30))
+
+        self.client.force_authenticate(self.manager)
+        self.client.delete(f"/api/attendance/{record_id}/")
+
+        self.assertEqual(list(Path(self.private_root).rglob("*.*")), [])

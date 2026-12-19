@@ -16,6 +16,8 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
     worked_hours = serializers.FloatField(read_only=True)
     has_photo = serializers.SerializerMethodField()
     has_screenshot = serializers.SerializerMethodField()
+    has_out_photo = serializers.BooleanField(read_only=True)
+    has_out_screenshot = serializers.BooleanField(read_only=True)
     is_open = serializers.SerializerMethodField()
     confirmed = serializers.SerializerMethodField()
     confirmed_by_name = serializers.SerializerMethodField()
@@ -34,6 +36,8 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
             "worked_hours",
             "has_photo",
             "has_screenshot",
+            "has_out_photo",
+            "has_out_screenshot",
             "is_open",
             "work_summary",
             "comment",
@@ -80,6 +84,14 @@ class CheckInSerializer(serializers.Serializer):
 class CheckOutSerializer(serializers.Serializer):
     work_summary = serializers.CharField()
     comment = serializers.CharField(required=False, allow_blank=True)
+    photo = serializers.FileField()
+    screenshot = serializers.FileField()
+
+    def validate_photo(self, value):
+        return validate_capture(value, "Фото с камеры")
+
+    def validate_screenshot(self, value):
+        return validate_capture(value, "Скриншот экрана")
 
     def validate_work_summary(self, value):
         value = value.strip()

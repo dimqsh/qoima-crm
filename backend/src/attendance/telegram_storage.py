@@ -172,11 +172,33 @@ def _link(chat):
 # Pushing captures to the channel
 # --------------------------------------------------------------------------
 
-def _caption(record):
+# (phase, [(capture kind, local file field, telegram file id field)])
+PHASES = (
+    ("in", [
+        ("photo", "check_in_photo", "tg_photo_file_id"),
+        ("screenshot", "check_in_screenshot", "tg_screenshot_file_id"),
+    ]),
+    ("out", [
+        ("out_photo", "check_out_photo", "tg_out_photo_file_id"),
+        ("out_screenshot", "check_out_screenshot", "tg_out_screenshot_file_id"),
+    ]),
+)
+
+
+def _caption(record, phase="in"):
     from src.attendance.serializers import display_name
     from src.attendance.services import company_tz
 
     parts = [display_name(record.user), record.date.strftime("%d.%m.%Y")]
+    if phase == "out":
+        if record.check_out_at:
+            parts.append("уход " + record.check_out_at.astimezone(company_tz()).strftime("%H:%M"))
+        if record.worked_hours is not None:
+            parts.append(f"{record.worked_hours:g} ч")
+        caption = " · ".join(parts)
+        if record.work_summary:
+            caption += f"\nСделано: {record.work_summary}"
+        return caption[:1000]
     if record.check_in_at:
         parts.append("приход " + record.check_in_at.astimezone(company_tz()).strftime("%H:%M"))
     parts.append(record.get_status_display())
@@ -200,20 +222,26 @@ def push_record(record, channel=None):
     if channel is None:
         raise TelegramStorageError("Telegram-канал для фото не подключён.")
 
-    local = []
-    if record.check_in_photo and not record.tg_photo_file_id:
-        local.append(("photo", record.check_in_photo))
-    if record.check_in_screenshot and not record.tg_screenshot_file_id:
-        local.append(("screenshot", record.check_in_screenshot))
-    if not local:
-        return False
+    moved = False
+    for phase, kinds in PHASES:
+        local = [
+            (kind, getattr(record, field), field, tg_field)
+            for kind, field, tg_field in kinds
+            if getattr(record, field) and not getattr(record, tg_field)
+        ]
+        if local:
+            _push_phase(record, channel, phase, local)
+            moved = True
+    return moved
 
+
+def _push_phase(record, channel, phase, local):
     files = {}
-    for kind, stored in local:
+    for kind, stored, _, _ in local:
         with stored.open("rb") as fh:
             files[kind] = (f"{kind}.jpg", fh.read())
 
-    caption = _caption(record)
+    caption = _caption(record, phase)
     if len(local) == 1:
         kind = local[0][0]
         messages = [
@@ -227,35 +255,36 @@ def push_record(record, channel=None):
     else:
         media = [
             {"type": "photo", "media": f"attach://{kind}", **({"caption": caption} if i == 0 else {})}
-            for i, (kind, _) in enumerate(local)
+            for i, (kind, *_) in enumerate(local)
         ]
         messages = call(
             "sendMediaGroup", {"chat_id": channel.chat_id, "media": media}, files, timeout=60
         )
 
-    for (kind, stored), message in zip(local, messages):
+    updated = ["tg_message_ids", "tg_sync_error", "updated_at"]
+    for (_, _, _, tg_field), message in zip(local, messages):
         file_id = _largest(message)
         if not file_id:
             raise TelegramStorageError("Telegram не вернул id файла.")
-        setattr(record, f"tg_{kind}_file_id", file_id)
+        setattr(record, tg_field, file_id)
+        updated.append(tg_field)
     record.tg_message_ids = list(record.tg_message_ids or []) + [
         {"chat_id": channel.chat_id, "message_id": m["message_id"]} for m in messages
     ]
     record.tg_sync_error = ""
-    updated = ["tg_photo_file_id", "tg_screenshot_file_id", "tg_message_ids", "tg_sync_error"]
-    for kind, stored in local:
+    for _, stored, field, _ in local:
         stored.delete(save=False)
-        updated.append(f"check_in_{kind}")
-    record.save(update_fields=updated + ["updated_at"])
-    return True
+        updated.append(field)
+    record.save(update_fields=updated)
 
 
 def local_records():
     """Records with a capture still stored on the server."""
-    return AttendanceRecord.objects.filter(
-        (Q(check_in_photo__gt="") & Q(tg_photo_file_id=""))
-        | (Q(check_in_screenshot__gt="") & Q(tg_screenshot_file_id=""))
-    )
+    query = Q()
+    for _, kinds in PHASES:
+        for _, field, tg_field in kinds:
+            query |= Q(**{f"{field}__gt": "", tg_field: ""})
+    return AttendanceRecord.objects.filter(query)
 
 
 def pending_records():
