@@ -102,7 +102,9 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST" \
             "cd '${DEPLOY_PATH}' && \
              test -f .env && \
-             docker compose --env-file .env up -d --build && \
+             docker compose --env-file .env build backend && \
+             docker compose --env-file .env build frontend && \
+             docker compose --env-file .env up -d && \
              docker compose --env-file .env exec -T backend python manage.py ensure_superuser && \
              WEBHOOK_URL=\$(grep -E '^TELEGRAM_WEBHOOK_URL=' .env | tail -n 1 | cut -d= -f2-) && \
              BOT_TOKEN=\$(grep -E '^TELEGRAM_BOT_TOKEN=' .env | tail -n 1 | cut -d= -f2-) && \
