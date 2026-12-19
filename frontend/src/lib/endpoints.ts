@@ -3,6 +3,7 @@ import type {
   AttendanceAbsenceStatus,
   AttendanceImportResult,
   AttendanceFilters,
+  AttendanceCaptureKind,
   AttendanceRecord,
   AttendanceRecordPatch,
   AttendanceSummary,
@@ -695,10 +696,23 @@ export const attendance = {
       })
       .then((r) => r.data);
   },
-  checkOut: (payload: { work_summary: string; comment?: string }) =>
-    api
-      .post<AttendanceRecord>("/attendance/check-out/", payload)
-      .then((r) => r.data),
+  checkOut: (payload: {
+    work_summary: string;
+    photo: Blob;
+    screenshot: Blob;
+    comment?: string;
+  }) => {
+    const form = new FormData();
+    form.append("work_summary", payload.work_summary);
+    form.append("photo", payload.photo, "photo.jpg");
+    form.append("screenshot", payload.screenshot, "screenshot.jpg");
+    if (payload.comment) form.append("comment", payload.comment);
+    return api
+      .post<AttendanceRecord>("/attendance/check-out/", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      })
+      .then((r) => r.data);
+  },
   reportAbsence: (payload: {
     status: AttendanceAbsenceStatus;
     comment: string;
@@ -731,7 +745,7 @@ export const attendance = {
       .then((r) => r.data);
   },
   /** Private capture as a Blob (needs the auth header, so no plain <img src>). */
-  capture: (id: number, kind: "photo" | "screenshot") =>
+  capture: (id: number, kind: AttendanceCaptureKind) =>
     api
       .get<Blob>(`/attendance/${id}/${kind}/`, { responseType: "blob" })
       .then((r) => r.data),

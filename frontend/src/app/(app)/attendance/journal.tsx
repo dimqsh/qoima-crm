@@ -150,6 +150,8 @@ function RecordRow({
 }) {
   const meta = ATTENDANCE_STATUS_META[r.status];
   const caption = `${r.user_name} · ${formatWorkday(r.date)}`;
+  // older records were closed before check-out captures existed
+  const hasOut = r.has_out_photo || r.has_out_screenshot;
   const report = r.work_summary || r.comment;
   const worked = Boolean(r.check_in_at);
 
@@ -187,10 +189,23 @@ function RecordRow({
       </TD>
       <TD>
         {worked ? (
-          <span className="flex gap-1">
-            <CaptureThumb recordId={r.id} kind="photo" available={r.has_photo} caption={caption} />
-            <CaptureThumb recordId={r.id} kind="screenshot" available={r.has_screenshot} caption={caption} />
-          </span>
+          <div className="flex flex-col gap-1">
+            <CapturePair label={hasOut ? "приход" : undefined}>
+              <CaptureThumb recordId={r.id} kind="photo" available={r.has_photo} caption={caption} />
+              <CaptureThumb recordId={r.id} kind="screenshot" available={r.has_screenshot} caption={caption} />
+            </CapturePair>
+            {hasOut && (
+              <CapturePair label="уход">
+                <CaptureThumb recordId={r.id} kind="out-photo" available={r.has_out_photo} caption={caption} />
+                <CaptureThumb
+                  recordId={r.id}
+                  kind="out-screenshot"
+                  available={r.has_out_screenshot}
+                  caption={caption}
+                />
+              </CapturePair>
+            )}
+          </div>
         ) : (
           <span className="text-ink-4 leading-9">—</span>
         )}
@@ -337,5 +352,14 @@ export function ExpandableText({
         </button>
       )}
     </div>
+  );
+}
+
+function CapturePair({ label, children }: { label?: string; children: React.ReactNode }) {
+  return (
+    <span className="flex items-center gap-1">
+      {children}
+      {label && <span className="pl-1 text-[11px] font-medium text-ink-4">{label}</span>}
+    </span>
   );
 }

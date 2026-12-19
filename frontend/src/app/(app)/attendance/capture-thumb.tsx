@@ -6,13 +6,16 @@ import { Camera, ImageOff, Loader2, Monitor } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { attendance } from "@/lib/endpoints";
 import { blobToDataUrl } from "@/lib/capture";
+import type { AttendanceCaptureKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Kind = "photo" | "screenshot";
+type Kind = AttendanceCaptureKind;
 
 const KIND_LABEL: Record<Kind, string> = {
-  photo: "Фото с камеры",
-  screenshot: "Снимок экрана",
+  photo: "Фото с камеры · приход",
+  screenshot: "Снимок экрана · приход",
+  "out-photo": "Фото с камеры · уход",
+  "out-screenshot": "Снимок экрана · уход",
 };
 
 /** A private capture, fetched with the auth header and kept as a data: URL. */
@@ -41,7 +44,7 @@ export function CaptureThumb({
 }) {
   const [open, setOpen] = useState(false);
   const { url, isLoading, isError } = useCaptureUrl(recordId, kind, available);
-  const Icon = kind === "photo" ? Camera : Monitor;
+  const Icon = kind.endsWith("photo") ? Camera : Monitor;
   const box = { sm: "h-9 w-12", md: "h-12 w-16", lg: "h-24 w-32" }[size];
 
   if (!available) {

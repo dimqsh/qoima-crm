@@ -114,11 +114,10 @@ class AttendanceViewSet(
         return Response(AttendanceRecordSerializer(record).data)
 
     def perform_destroy(self, instance):
-        photo, screenshot = instance.check_in_photo, instance.check_in_screenshot
+        captures = [stored for _, stored in instance.local_captures()]
         instance.delete()
-        for stored in (photo, screenshot):
-            if stored:
-                stored.delete(save=False)
+        for stored in captures:
+            stored.delete(save=False)
         if instance.tg_message_ids:
             telegram_storage.delete_messages(instance)
 
@@ -227,11 +226,35 @@ class AttendanceViewSet(
 
         record.check_out_at = timezone.now()
         record.work_summary = data["work_summary"]
-        fields = ["check_out_at", "work_summary", "updated_at"]
+        old = [record.check_out_photo, record.check_out_screenshot]
+        record.check_out_photo = data["photo"]
+        record.check_out_screenshot = data["screenshot"]
+        record.tg_out_photo_file_id = ""
+        record.tg_out_screenshot_file_id = ""
+        record.tg_sync_attempted_at = None  # new files: push them right away
+        fields = [
+            "tg_sync_attempted_at",
+            "check_out_at",
+            "work_summary",
+            "check_out_photo",
+            "check_out_screenshot",
+            "tg_out_photo_file_id",
+            "tg_out_screenshot_file_id",
+            "updated_at",
+        ]
         if "comment" in data:
             record.comment = data["comment"].strip()
             fields.append("comment")
-        record.save(update_fields=fields)
+        with transaction.atomic():
+            record.save(update_fields=fields)
+            transaction.on_commit(
+                lambda: telegram_storage.push_pending_in_background(
+                    limit=1, record_ids=[record.id]
+                )
+            )
+        for stored in old:
+            if stored:
+                stored.delete(save=False)
         return Response(AttendanceRecordSerializer(record).data)
 
     @action(detail=False, methods=["post"])
@@ -384,6 +407,16 @@ class AttendanceViewSet(
     def screenshot(self, request, pk=None):
         record = self.get_object()
         return self._stream(record.check_in_screenshot, record.tg_screenshot_file_id)
+
+    @action(detail=True, methods=["get"], url_path="out-photo")
+    def out_photo(self, request, pk=None):
+        record = self.get_object()
+        return self._stream(record.check_out_photo, record.tg_out_photo_file_id)
+
+    @action(detail=True, methods=["get"], url_path="out-screenshot")
+    def out_screenshot(self, request, pk=None):
+        record = self.get_object()
+        return self._stream(record.check_out_screenshot, record.tg_out_screenshot_file_id)
 
     def _stream(self, stored, telegram_file_id=""):
         if not stored and telegram_file_id:
