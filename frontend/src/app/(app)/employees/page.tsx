@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Topbar } from "@/components/app-shell/topbar";
@@ -23,9 +24,12 @@ import {
   AlertTriangle,
   ChevronRight,
   Plus,
+  RotateCcw,
   ShieldCheck,
+  Trash2,
   Users,
 } from "lucide-react";
+import { EmployeeActiveDialog, useCanRemoveEmployee } from "./employee-active-dialog";
 import { InviteEmployeeDialog } from "./invite-employee-dialog";
 
 const PERMISSION_LABELS: Record<EmployeePermissionField, string> = {
@@ -62,6 +66,7 @@ export default function EmployeesPage() {
   const role = useRole();
   const isSuper = useIsSuperuser();
   const canInvite = useHasPermission("employees_can_create");
+  const canRemove = useHasPermission("employees_can_delete");
   const allowed = isSuper || role === "employee";
   const showInvite = isSuper || canInvite.granted;
   const q = useQuery({
@@ -178,7 +183,7 @@ export default function EmployeesPage() {
                   <TH className="hidden md:table-cell">Должность</TH>
                   <TH className="text-right">Зарплата</TH>
                   <TH className="hidden md:table-cell">Права</TH>
-                  <TH className="w-10"></TH>
+                  <TH className="w-20"></TH>
                 </TR>
               </THead>
               <tbody>
@@ -189,8 +194,56 @@ export default function EmployeesPage() {
             </Table>
           </Panel>
         )}
+
+        {canRemove.granted && <RemovedEmployees />}
       </main>
     </>
+  );
+}
+
+/** Employees removed earlier; hidden while there are none. */
+function RemovedEmployees() {
+  const q = useQuery({
+    queryKey: ["employees", "archived"],
+    queryFn: employees.listArchived,
+  });
+  if (!q.data?.length) return null;
+  return (
+    <Panel className="anim-fade mt-6">
+      <PanelHeader>
+        <PanelTitle>Удалённые</PanelTitle>
+        <span className="text-[12px] text-ink-3">доступ закрыт, история сохранена</span>
+      </PanelHeader>
+      <ul className="divide-y divide-[var(--color-hairline)]">
+        {q.data.map((e) => (
+          <RemovedRow key={e.id} e={e} />
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function RemovedRow({ e }: { e: Employee }) {
+  const [open, setOpen] = useState(false);
+  const canRestore = useCanRemoveEmployee(e);
+  const name = userDisplayName(e.user);
+  return (
+    <li className="flex items-center gap-3 px-4 sm:px-6 py-2.5">
+      <Avatar name={name} size={32} className="opacity-60" />
+      <div className="flex flex-col leading-tight min-w-0 flex-1">
+        <span className="text-ink-2 font-medium truncate">{name}</span>
+        <span className="text-[12px] text-ink-3 truncate">
+          {[e.role, userEmail(e.user)].filter(Boolean).join(" · ")}
+        </span>
+      </div>
+      {canRestore && (
+        <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+          <RotateCcw className="h-3.5 w-3.5" />
+          Вернуть
+        </Button>
+      )}
+      <EmployeeActiveDialog employee={e} mode="restore" open={open} onOpenChange={setOpen} />
+    </li>
   );
 }
 
@@ -228,6 +281,8 @@ function EmployeeRow({ e }: { e: Employee }) {
   const name = userDisplayName(e.user);
   const email = userEmail(e.user);
   const telegramId = userTelegramId(e.user);
+  const canRemove = useCanRemoveEmployee(e);
+  const [removeOpen, setRemoveOpen] = useState(false);
 
   return (
     <TR>
@@ -270,12 +325,31 @@ function EmployeeRow({ e }: { e: Employee }) {
         <PermissionBars employee={e} />
       </TD>
       <TD>
-        <Link
-          href={`/employees/${e.id}` as never}
-          className="inline-flex items-center justify-center h-6 w-6 rounded text-ink-4 hover:text-ink hover:bg-surface-2 transition-colors"
-        >
-          <ChevronRight className="h-4 w-4" />
-        </Link>
+        <div className="flex items-center justify-end gap-1">
+          {canRemove && (
+            <button
+              type="button"
+              title="Удалить сотрудника"
+              aria-label={`Удалить сотрудника ${name}`}
+              onClick={() => setRemoveOpen(true)}
+              className="inline-flex items-center justify-center h-8 w-8 rounded text-ink-3 hover:text-danger hover:bg-surface-2 transition-colors"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+          <Link
+            href={`/employees/${e.id}` as never}
+            className="inline-flex items-center justify-center h-8 w-8 rounded text-ink-4 hover:text-ink hover:bg-surface-2 transition-colors"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Link>
+        </div>
+        <EmployeeActiveDialog
+          employee={e}
+          mode="remove"
+          open={removeOpen}
+          onOpenChange={setRemoveOpen}
+        />
       </TD>
     </TR>
   );
@@ -286,7 +360,8 @@ function PermissionBars({ employee }: { employee: Employee }) {
   const granted = EMPLOYEE_PERMISSION_FIELDS.filter((f) => employee[f]).length;
   return (
     <div className="flex items-center gap-3">
-      <div className="hidden sm:flex items-center gap-0.5">
+      {/* Narrower screens keep just the count, so the row actions stay visible. */}
+      <div className="hidden min-[1180px]:flex items-center gap-0.5">
         {EMPLOYEE_PERMISSION_FIELDS.map((f) => (
           <div
             key={f}

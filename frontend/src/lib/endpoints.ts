@@ -139,6 +139,14 @@ export const clients = {
 
 export const employees = {
   list: () => api.get<Employee[]>("/employees/").then((r) => r.data),
+  listArchived: () =>
+    api
+      .get<Employee[]>("/employees/", { params: { archived: true } })
+      .then((r) => r.data),
+  /** Soft delete: closes access, keeps attendance, tasks and projects. */
+  remove: (id: number) => api.delete(`/employees/${id}/`).then(() => undefined),
+  activate: (id: number) =>
+    api.post<Employee>(`/employees/${id}/activate/`).then((r) => r.data),
   retrieve: (id: number) =>
     api.get<Employee>(`/employees/${id}/`).then((r) => r.data),
   create: (payload: Partial<Employee> & { user: number }) =>

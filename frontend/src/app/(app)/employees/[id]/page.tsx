@@ -2,6 +2,7 @@
 
 import { use, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Topbar } from "@/components/app-shell/topbar";
@@ -27,7 +28,8 @@ import {
   type EmployeePermissionField,
   type Employee,
 } from "@/lib/types";
-import { ArrowLeft, KeyRound, Save, ShieldCheck } from "lucide-react";
+import { ArrowLeft, KeyRound, RotateCcw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { EmployeeActiveDialog, useCanRemoveEmployee } from "../employee-active-dialog";
 
 const PERMISSION_GROUPS: {
   title: string;
@@ -116,12 +118,17 @@ export default function EmployeeDetailPage({
   const employeeId = Number(id);
   const qc = useQueryClient();
   const isSuperuser = useIsSuperuser();
+  const router = useRouter();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [activeOpen, setActiveOpen] = useState(false);
 
   const q = useQuery({
     queryKey: ["employee", employeeId],
     queryFn: () => employees.retrieve(employeeId),
   });
+
+  const canRemove = useCanRemoveEmployee(q.data ?? null);
+  const removed = nestedUserOf(q.data?.user)?.is_active === false;
 
   const [overrides, setOverrides] = useState<Partial<Employee>>({});
   const [telegramId, setTelegramId] = useState<string | null>(null);
@@ -195,6 +202,16 @@ export default function EmployeeDetailPage({
         title={`Сотрудник #${employeeId}`}
         actions={
           <>
+            {canRemove && (
+              <Button variant="ghost" size="sm" onClick={() => setActiveOpen(true)}>
+                {removed ? (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5 text-danger" />
+                )}
+                {removed ? "Вернуть" : "Удалить"}
+              </Button>
+            )}
             {isSuperuser && (
               <Button
                 variant="ghost"
@@ -217,6 +234,17 @@ export default function EmployeeDetailPage({
           </>
         }
       />
+      {q.data && (
+        <EmployeeActiveDialog
+          employee={q.data}
+          mode={removed ? "restore" : "remove"}
+          open={activeOpen}
+          onOpenChange={setActiveOpen}
+          onDone={() => {
+            if (!removed) router.push("/employees");
+          }}
+        />
+      )}
       {isSuperuser && passwordOpen && (
         <SetPasswordDialog
           open={passwordOpen}
@@ -253,6 +281,7 @@ export default function EmployeeDetailPage({
             )}
             <div className="flex items-center flex-wrap gap-2 mt-2">
               <Badge tone="gray">{e.role || "—"}</Badge>
+              {removed && <Badge tone="red">Удалён</Badge>}
               <Badge tone="purple">
                 <ShieldCheck className="h-2.5 w-2.5" />
                 {grantedCount} {plural(grantedCount, "право", "права", "прав")}

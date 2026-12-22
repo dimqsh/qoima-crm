@@ -158,6 +158,7 @@ class EmployeePermissions(EmployeeFlagPermission):
         "update": "employees_can_update",
         "partial_update": "employees_can_update",
         "destroy": "employees_can_delete",
+        "activate": "employees_can_delete",
     }
 
 
