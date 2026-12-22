@@ -29,7 +29,9 @@ def notify_responsibles_about_client_task(task_id: int) -> None:
         )
         return
 
-    responsibles = [user for user in deal.responsibles.all() if user.telegram_id]
+    responsibles = [
+        user for user in deal.responsibles.all() if user.telegram_id and user.is_active
+    ]
 
     if not responsibles:
         logger.info(

@@ -583,7 +583,7 @@ class TelegramBotService:
         return (
             get_user_model()
             .objects.select_related("employee")
-            .filter(telegram_id=telegram_user_id)
+            .filter(telegram_id=telegram_user_id, is_active=True)
             .first()
         )
 

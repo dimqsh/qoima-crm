@@ -90,6 +90,13 @@ class UserViewSet(
         "partial_update": [UserManagePermission],
     }
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action == "list":
+            # Removed employees must not be offered as assignees.
+            queryset = queryset.exclude(role=UserRole.EMPLOYEE, is_active=False)
+        return queryset
+
     @action(detail=False, methods=["post"], url_path="login-via-email")
     def login_via_email(self, request):
         serializer = self.get_serializer(data=request.data)
@@ -126,7 +133,7 @@ class UserViewSet(
             .first()
         )
 
-        if user and user.telegram_id:
+        if user and user.is_active and user.telegram_id:
             code = create_password_reset_code(user)
             sent = TelegramClient().send_message(
                 user.telegram_id,

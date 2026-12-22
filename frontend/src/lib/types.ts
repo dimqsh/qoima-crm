@@ -13,6 +13,8 @@ export interface User {
   /** Optional — present once backend adds it to /api/users/profile/. */
   is_superuser?: boolean;
   is_staff?: boolean;
+  /** false once the employee has been removed. */
+  is_active?: boolean;
 }
 
 /* -------------------- Clients (admin-side) -------------------- */
